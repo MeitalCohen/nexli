@@ -66,6 +66,7 @@ export function SnapshotPage({ payload }: { payload: string }) {
     currency: snapshot.currency,
     ownerId: 'snapshot',
     role: 'viewer',
+    archivedAt: null,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   }
@@ -101,8 +102,8 @@ export function SnapshotPage({ payload }: { payload: string }) {
       <ListHeader list={list} total={items.length} checked={checked} canEdit={false} />
 
       <div className="mt-5 rounded-2xl border border-amber/30 bg-amber-soft/50 p-4">
-        <p className="text-[13px] font-medium text-[#7d5a12]">A snapshot, not a live list</p>
-        <p className="mt-1 text-[12.5px] leading-relaxed text-[#7d5a12]/85">
+        <p className="text-[13px] font-medium text-amber-ink">A snapshot, not a live list</p>
+        <p className="mt-1 text-[12.5px] leading-relaxed text-amber-ink/85">
           Someone sent you a copy of their Gather list. Ticking things here will not change theirs — save your own copy
           to keep working on it.
         </p>

@@ -5,6 +5,7 @@ import { TopBar, Logo } from './components/TopBar'
 import { HomePage } from './pages/HomePage'
 import { ListPage } from './pages/ListPage'
 import { SharePage } from './pages/SharePage'
+import { ArchivePage } from './pages/ArchivePage'
 import { SnapshotPage } from './pages/SnapshotPage'
 import { AuthPage } from './pages/AuthPage'
 
@@ -43,6 +44,7 @@ function Shell() {
   if (route.name === 'list') page = <ListPage key={route.id} listId={route.id} />
   else if (route.name === 'share') page = <SharePage key={route.token} token={route.token} />
   else if (route.name === 'snapshot') page = <SnapshotPage key={route.payload.slice(0, 32)} payload={route.payload} />
+  else if (route.name === 'archive') page = <ArchivePage />
 
   return (
     <div className="flex min-h-dvh flex-col">

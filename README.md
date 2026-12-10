@@ -13,6 +13,11 @@ account.
 - **Items with detail** — photo, note, and a bought tick. Ticking an item reveals
   *where*, *when* and *how much* (price is optional).
 - **Rearrange anything** — drag the handle, or use the keyboard (space, arrows).
+- **Nothing disappears by accident** — deleting an item moves it to the list's **Deleted**
+  section, crossed out at the end of the list, for 30 days. Restore it, or remove it for good.
+- **An archive for finished lists** — when the last item is ticked off, Gather asks whether to
+  move the list to the archive. Archived lists have their own page and come back in one click.
+- **Light and dark** — follows your system by default, with a one-tap toggle in the top bar.
 - **Share outside the app** — a link, WhatsApp, or email. Links can be **view only** or
   **can edit**, and can be switched off again.
 - **Invite people by email** — they get access the moment they sign in with that address.
@@ -23,6 +28,8 @@ account.
 | List view | On a phone |
 | --- | --- |
 | ![A board games list](docs/list.png) | ![Mobile list](docs/mobile.png) |
+
+![Dark theme](docs/dark.png)
 
 ## Run it locally
 
@@ -85,6 +92,23 @@ Both modes use the same UI. The backend is chosen at startup by
 - A public `item-images` storage bucket; uploads are restricted to `your-user-id/...`.
 - Realtime publication on `items`, so two people editing the same list see each other's
   changes.
+- `purge_deleted_items()`, scheduled nightly with `pg_cron` where it is available, which
+  removes items 30 days after they were deleted.
+
+## Tidying up: Deleted and Archive
+
+Deleting is always reversible for a while:
+
+| Action | What happens |
+| --- | --- |
+| Delete an item | It moves to the **Deleted** section at the bottom of the list, struck through, with "30 days left". It no longer counts towards progress. |
+| Restore | Puts it back on the list. |
+| Delete forever | Removes it immediately (with a confirmation). |
+| Do nothing | After 30 days it is purged — nightly by Postgres in cloud mode, on the next read in demo mode. |
+
+When every item on a list is ticked, a prompt offers to **move the list to the archive**.
+Archive lives at `#/archive` and lists can be restored from there or deleted for good.
+Archiving is an owner action, so shared lists can't be archived by an editor by accident.
 
 ## How sharing works
 
@@ -165,8 +189,8 @@ Free tiers change; check the host's current limits before you rely on one.
    ```
 
 2. **A custom domain is the only paid extra.** Everything else — hosting, database, auth,
-   storage, HTTPS — fits in free tiers for a personal app. Photos are resized to ~1000 px
-   JPEG before upload, so 1 GB is roughly 8–10k item photos.
+   storage, HTTPS — fits in free tiers for a personal app. Photos are resized to about
+   720 px and kept under ~120 KB before upload, so 1 GB is roughly 8–10k item photos.
 
 ## Verify it
 
@@ -183,7 +207,8 @@ node scripts/ui-check.mjs      # headless Chrome walkthrough: add, tick, drag, s
 ```
 
 `scripts/ui-check.mjs` expects the dev server on `http://localhost:5180` and Chrome at the
-usual macOS path; it writes screenshots to `.shots/`.
+usual macOS path. It walks through adding, ticking, dragging, deleting/restoring/purging,
+sharing, archiving and switching themes, and writes screenshots to `.shots/`.
 
 The SQL check spins up a throwaway Postgres, applies Supabase stand-ins and asserts that an
 owner, a stranger, a viewer, an editor and anonymous share-link visitors each see exactly
@@ -215,6 +240,8 @@ rewrite rules.
 
 - **No email is sent.** Inviting by email grants access; you still send the link yourself
   through WhatsApp or mail. That keeps the app free and spam-free.
+- **Deleted means deleted after 30 days.** There is no long-term recycle bin; the Deleted
+  section is a safety net, not storage.
 - **Demo mode is per browser.** Clearing site data clears the lists. Use the share snapshot
   to move a list between browsers.
 - **Currency is per list** and used only for display and the "bought so far" total.

@@ -9,6 +9,20 @@
       content="Gather keeps your shopping lists in one place: photos, notes, prices and who bought what. Share a list with anyone — view only or full edit."
     />
     <meta name="theme-color" content="#fbf8f3" />
+    <script>
+      // Set the theme before the first paint so there is no white flash.
+      (function () {
+        try {
+          var stored = localStorage.getItem('gather.theme') || 'system';
+          var dark = stored === 'dark' || (stored === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          root.setAttribute('data-theme', dark ? 'dark' : 'light');
+          root.style.colorScheme = dark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', dark ? '#151310' : '#fbf8f3');
+        } catch (e) {}
+      })();
+    </script>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23c4553a'/%3E%3Cpath d='M18 33l9 9 19-21' fill='none' stroke='%23fbf8f3' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"

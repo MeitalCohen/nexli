@@ -16,6 +16,7 @@ create table if not exists public.lists (
   emoji       text not null default '🛒',
   color       text not null default 'clay',
   currency    text not null default 'USD',
+  archived_at timestamptz,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
@@ -31,9 +32,15 @@ create table if not exists public.items (
   purchased_at date,
   price        numeric(12, 2),
   position     integer not null default 0,
+  deleted_at   timestamptz,
   created_at   timestamptz not null default now()
 );
 create index if not exists items_list_position_idx on public.items (list_id, position);
+create index if not exists items_deleted_idx on public.items (list_id, deleted_at);
+
+-- Existing installs: add the newer columns without touching data.
+alter table public.lists add column if not exists archived_at timestamptz;
+alter table public.items add column if not exists deleted_at timestamptz;
 
 create table if not exists public.list_members (
   list_id    uuid not null references public.lists (id) on delete cascade,
@@ -248,6 +255,7 @@ begin
                'purchasedAt', to_char(i.purchased_at, 'YYYY-MM-DD'),
                'price', i.price,
                'position', i.position,
+               'deletedAt', i.deleted_at,
                'createdAt', i.created_at
              ) order by i.position, i.created_at
            ),
@@ -255,7 +263,8 @@ begin
          )
     into v_items
     from public.items i
-   where i.list_id = v_link.list_id;
+   where i.list_id = v_link.list_id
+     and (i.deleted_at is null or i.deleted_at > now() - interval '30 days');
 
   return jsonb_build_object(
     'role', v_link.role,
@@ -268,6 +277,7 @@ begin
       'currency', v_list.currency,
       'ownerId', v_list.owner_id,
       'role', v_link.role,
+      'archivedAt', v_list.archived_at,
       'createdAt', v_list.created_at,
       'updatedAt', v_list.updated_at
     ),
@@ -318,6 +328,7 @@ begin
     'purchasedAt', to_char(v_item.purchased_at, 'YYYY-MM-DD'),
     'price', v_item.price,
     'position', v_item.position,
+    'deletedAt', v_item.deleted_at,
     'createdAt', v_item.created_at
   );
 end;
@@ -343,7 +354,8 @@ begin
     checked      = case when p_patch ? 'checked'      then (p_patch ->> 'checked')::boolean                      else checked end,
     store        = case when p_patch ? 'store'        then nullif(p_patch ->> 'store', '')                       else store end,
     purchased_at = case when p_patch ? 'purchased_at' then nullif(p_patch ->> 'purchased_at', '')::date          else purchased_at end,
-    price        = case when p_patch ? 'price'        then nullif(p_patch ->> 'price', '')::numeric              else price end
+    price        = case when p_patch ? 'price'        then nullif(p_patch ->> 'price', '')::numeric              else price end,
+    deleted_at   = case when p_patch ? 'deleted_at'   then nullif(p_patch ->> 'deleted_at', '')::timestamptz      else deleted_at end
   where id = p_item_id and list_id = v_link.list_id;
 end;
 $$;
@@ -422,6 +434,45 @@ grant execute on function public.share_item_update(uuid, uuid, jsonb) to anon, a
 grant execute on function public.share_item_delete(uuid, uuid) to anon, authenticated;
 grant execute on function public.share_reorder(uuid, uuid[]) to anon, authenticated;
 grant execute on function public.share_list_update(uuid, jsonb) to anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Deleted items are kept for 30 days, then purged. The app also hides anything
+-- past the window, so this stays tidy even if cron is unavailable.
+-- ---------------------------------------------------------------------------
+create or replace function public.purge_deleted_items()
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  removed integer;
+begin
+  delete from public.items
+   where deleted_at is not null
+     and deleted_at < now() - interval '30 days';
+  get diagnostics removed = row_count;
+  return removed;
+end;
+$$;
+
+do $do$
+begin
+  create extension if not exists pg_cron;
+exception when others then
+  null;
+end;
+$do$;
+
+do $do$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('gather-purge-deleted', '20 3 * * *', 'select public.purge_deleted_items();');
+  end if;
+exception when others then
+  raise notice 'Could not schedule the deleted-items purge: %', sqlerrm;
+end;
+$do$;
 
 -- ---------------------------------------------------------------------------
 -- Photos: one public-read bucket, uploads restricted to your own folder

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Search, Sparkles } from 'lucide-react'
+import { Archive, Plus, Search, Sparkles } from 'lucide-react'
 import type { ListSummary } from '../lib/types'
 import { pluralize } from '../lib/utils'
 import { useApp } from '../state/AppContext'
@@ -31,20 +31,23 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const activeLists = useMemo(() => lists.filter((list) => !list.archivedAt), [lists])
+  const archivedCount = lists.length - activeLists.length
+
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase()
-    if (!term) return lists
-    return lists.filter(
+    if (!term) return activeLists
+    return activeLists.filter(
       (list) => list.title.toLowerCase().includes(term) || list.subject.toLowerCase().includes(term),
     )
-  }, [lists, query])
+  }, [activeLists, query])
 
   const totals = useMemo(
     () => ({
-      items: lists.reduce((sum, list) => sum + list.itemCount, 0),
-      bought: lists.reduce((sum, list) => sum + list.checkedCount, 0),
+      items: activeLists.reduce((sum, list) => sum + list.itemCount, 0),
+      bought: activeLists.reduce((sum, list) => sum + list.checkedCount, 0),
     }),
-    [lists],
+    [activeLists],
   )
 
   async function confirmDelete() {
@@ -71,18 +74,27 @@ export function HomePage() {
           </p>
           <h1 className="mt-1.5 text-[36px] leading-none sm:text-[44px]">Lists</h1>
           <p className="mt-2 max-w-md text-[13.5px] leading-relaxed text-muted">
-            {lists.length
-              ? `${pluralize(lists.length, 'list')} · ${totals.items} things to gather · ${totals.bought} already bought.`
+            {activeLists.length
+              ? `${pluralize(activeLists.length, 'list')} · ${totals.items} things to gather · ${totals.bought} already bought.`
               : 'Shopping lists, game shelves, birthday ideas — one tidy place for all of it.'}
           </p>
         </div>
-        <button type="button" className="btn btn-primary btn-lg w-full sm:w-auto" onClick={() => setFormOpen(true)}>
-          <Plus size={17} strokeWidth={2.5} />
-          New list
-        </button>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          {archivedCount > 0 ? (
+            <a href="#/archive" className="btn btn-secondary btn-lg">
+              <Archive size={16} />
+              Archive
+              <span className="chip bg-paper-2 text-ink-2">{archivedCount}</span>
+            </a>
+          ) : null}
+          <button type="button" className="btn btn-primary btn-lg" onClick={() => setFormOpen(true)}>
+            <Plus size={17} strokeWidth={2.5} />
+            New list
+          </button>
+        </div>
       </div>
 
-      {lists.length >= 3 ? (
+      {activeLists.length >= 3 ? (
         <div className="relative mt-7 max-w-sm">
           <Search size={15} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted" />
           <input
@@ -96,7 +108,7 @@ export function HomePage() {
       ) : null}
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {listsLoading && lists.length === 0 ? (
+        {listsLoading && activeLists.length === 0 ? (
           <>
             <CardSkeleton />
             <CardSkeleton />
@@ -111,7 +123,7 @@ export function HomePage() {
         )}
       </div>
 
-      {!listsLoading && lists.length === 0 ? (
+      {!listsLoading && activeLists.length === 0 ? (
         <div className="mt-6 overflow-hidden rounded-3xl border border-dashed border-line-strong/80 bg-card/50 px-6 py-16 text-center">
           <div className="mx-auto flex w-fit -space-x-3">
             {['🎲', '🛒', '🎁'].map((emoji, index) => (
@@ -124,19 +136,30 @@ export function HomePage() {
               </span>
             ))}
           </div>
-          <h2 className="mt-6 text-[26px]">Start with one list</h2>
+          <h2 className="mt-6 text-[26px]">
+            {archivedCount > 0 ? 'Everything is in the archive' : 'Start with one list'}
+          </h2>
           <p className="mx-auto mt-1.5 max-w-sm text-[13.5px] leading-relaxed text-muted">
-            Board games, weekly groceries, a birthday. Add things, tick them off, and keep the details of what you
-            bought.
+            {archivedCount > 0
+              ? 'Your finished lists are waiting in the archive. Restore one, or start something new.'
+              : 'Board games, weekly groceries, a birthday. Add things, tick them off, and keep the details of what you bought.'}
           </p>
-          <button type="button" className="btn btn-primary btn-md mt-5" onClick={() => setFormOpen(true)}>
-            <Sparkles size={15} />
-            Create your first list
-          </button>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            {archivedCount > 0 ? (
+              <a href="#/archive" className="btn btn-secondary btn-md">
+                <Archive size={15} />
+                Open archive
+              </a>
+            ) : null}
+            <button type="button" className="btn btn-primary btn-md" onClick={() => setFormOpen(true)}>
+              <Sparkles size={15} />
+              {archivedCount > 0 ? 'New list' : 'Create your first list'}
+            </button>
+          </div>
         </div>
       ) : null}
 
-      {!listsLoading && lists.length > 0 && visible.length === 0 ? (
+      {!listsLoading && activeLists.length > 0 && visible.length === 0 ? (
         <p className="mt-10 text-center text-[13.5px] text-muted">
           Nothing matches “{query}”.
         </p>

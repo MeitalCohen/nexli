@@ -288,11 +288,11 @@ export function ShareDialog({
         {!loading && mode === 'local' ? (
           <section>
             <div className="rounded-2xl border border-amber/30 bg-amber-soft/50 p-3.5">
-              <p className="flex items-center gap-1.5 text-[13px] font-medium text-[#7d5a12]">
+              <p className="flex items-center gap-1.5 text-[13px] font-medium text-amber-ink">
                 <Link2 size={14} />
                 A read-only copy, in the link itself
               </p>
-              <p className="mt-1 text-[12px] leading-relaxed text-[#7d5a12]/85">
+              <p className="mt-1 text-[12px] leading-relaxed text-amber-ink/85">
                 This demo keeps lists in your browser. The link below carries a snapshot of the list, so anyone can open
                 it — and import it as their own. Live editing together needs the cloud version.
               </p>
@@ -379,7 +379,7 @@ export function ShareDialog({
                   <select
                     value={member.role}
                     onChange={(event) => void changeMemberRole(member.email, event.target.value as Member['role'])}
-                    className="rounded-lg border border-line bg-white px-1.5 py-1 text-[11.5px] text-ink-2 outline-none hover:border-line-strong"
+                    className="rounded-lg border border-line bg-card px-1.5 py-1 text-[11.5px] text-ink-2 outline-none hover:border-line-strong"
                     aria-label={`Access for ${member.email}`}
                   >
                     <option value="viewer">Can view</option>

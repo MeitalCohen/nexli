@@ -1,6 +1,7 @@
 import { Check, LogOut } from 'lucide-react'
 import { useApp } from '../state/AppContext'
 import { Avatar, Menu } from './ui'
+import { ThemeToggle } from './ThemeToggle'
 import { navigate } from '../lib/router'
 
 export function Logo({ size = 36 }: { size?: number }) {
@@ -28,6 +29,7 @@ export function TopBar({ minimal = false }: { minimal?: boolean }) {
 
         {!minimal ? (
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             {mode === 'local' ? (
               <span
                 className="hidden items-center gap-2 rounded-full border border-line bg-card px-3 py-1.5 text-[12px] font-medium text-ink-2 sm:inline-flex"

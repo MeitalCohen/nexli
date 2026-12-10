@@ -13,7 +13,7 @@ import type {
   ShareLink,
   ShoppingList,
 } from '../types'
-import { nowIso, uid } from '../utils'
+import { isPurgeable, nowIso, uid } from '../utils'
 
 const KEY = 'gather.local.v1'
 const LOCAL_USER: AppUser = { id: 'local-user', email: 'you@this-browser', name: 'You' }
@@ -33,6 +33,12 @@ function readDB(): LocalDB {
     if (!raw) return seedDB()
     const parsed = JSON.parse(raw) as LocalDB
     if (!parsed || !Array.isArray(parsed.lists) || !Array.isArray(parsed.items)) return seedDB()
+    // Deleted items linger for 30 days, then quietly disappear for good.
+    const kept = parsed.items.filter((item) => !isPurgeable(item.deletedAt ?? null))
+    if (kept.length !== parsed.items.length) {
+      parsed.items = kept
+      writeDB(parsed)
+    }
     return parsed
   } catch {
     return seedDB()
@@ -63,6 +69,7 @@ function seedDB(): LocalDB {
       currency,
       ownerId: LOCAL_USER.id,
       role: 'owner',
+      archivedAt: null,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     }
@@ -79,6 +86,7 @@ function seedDB(): LocalDB {
         purchasedAt: row.purchasedAt ?? null,
         price: row.price ?? null,
         position: index,
+        deletedAt: null,
         createdAt: nowIso(),
       })
     })
@@ -159,7 +167,7 @@ export const localBackend: Backend = {
     return [...db.lists]
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .map((list) => {
-        const items = sortItems(db.items.filter((i) => i.listId === list.id))
+        const items = sortItems(db.items.filter((i) => i.listId === list.id && !i.deletedAt))
         return {
           ...list,
           itemCount: items.length,
@@ -174,7 +182,10 @@ export const localBackend: Backend = {
     const db = readDB()
     const list = db.lists.find((l) => l.id === scope.listId)
     if (!list) return null
-    return { list, items: sortItems(db.items.filter((i) => i.listId === list.id)) }
+    return {
+      list,
+      items: sortItems(db.items.filter((i) => i.listId === list.id && !isPurgeable(i.deletedAt ?? null))),
+    }
   },
 
   async createList(input: NewListInput): Promise<ShoppingList> {
@@ -184,6 +195,7 @@ export const localBackend: Backend = {
       ...input,
       ownerId: LOCAL_USER.id,
       role: 'owner',
+      archivedAt: null,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     }
@@ -223,6 +235,7 @@ export const localBackend: Backend = {
       purchasedAt: input.purchasedAt ?? null,
       price: input.price ?? null,
       position: items.length ? Math.max(...items.map((i) => i.position)) + 1 : 0,
+      deletedAt: null,
       createdAt: nowIso(),
     }
     db.items.push(item)
@@ -278,7 +291,7 @@ export const localBackend: Backend = {
   },
 
   async uploadImage(file: File): Promise<string> {
-    return blobToDataUrl(await compressImage(file, 900, 0.8))
+    return blobToDataUrl(await compressImage(file))
   },
 
   subscribeItems(_listId: string, onChange: () => void) {
@@ -298,12 +311,13 @@ export const localBackend: Backend = {
       id: uid(),
       ownerId: LOCAL_USER.id,
       role: 'owner',
+      archivedAt: null,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     }
     db.lists.unshift(copy)
     items.forEach((item, index) => {
-      db.items.push({ ...item, id: uid(), listId: copy.id, position: index })
+      db.items.push({ ...item, id: uid(), listId: copy.id, position: index, deletedAt: null })
     })
     writeDB(db)
     return copy

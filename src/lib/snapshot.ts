@@ -96,6 +96,7 @@ export function snapshotToItems(payload: SnapshotPayload, listId: string): Item[
     purchasedAt: raw.d ?? null,
     price: raw.p ?? null,
     position: index,
+    deletedAt: null,
     createdAt: new Date().toISOString(),
   }))
 }

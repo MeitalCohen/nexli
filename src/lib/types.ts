@@ -17,6 +17,7 @@ export interface ShoppingList {
   currency: string
   ownerId: string
   role: Role
+  archivedAt: string | null
   createdAt: string
   updatedAt: string
 }
@@ -38,6 +39,7 @@ export interface Item {
   purchasedAt: string | null
   price: number | null
   position: number
+  deletedAt: string | null
   createdAt: string
 }
 
@@ -58,10 +60,12 @@ export interface LoadedList {
   items: Item[]
 }
 
-export type ListPatch = Partial<Pick<ShoppingList, 'title' | 'subject' | 'emoji' | 'color' | 'currency'>>
+export type ListPatch = Partial<
+  Pick<ShoppingList, 'title' | 'subject' | 'emoji' | 'color' | 'currency' | 'archivedAt'>
+>
 
 export type ItemPatch = Partial<
-  Pick<Item, 'title' | 'imageUrl' | 'note' | 'checked' | 'store' | 'purchasedAt' | 'price'>
+  Pick<Item, 'title' | 'imageUrl' | 'note' | 'checked' | 'store' | 'purchasedAt' | 'price' | 'deletedAt'>
 >
 
 /** Where a page is reading a list from: your own account or a public share token. */

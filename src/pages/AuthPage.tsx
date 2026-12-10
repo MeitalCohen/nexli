@@ -4,6 +4,7 @@ import { useApp } from '../state/AppContext'
 import { navigate } from '../lib/router'
 import { EmojiTile, ProgressBar } from '../components/ui'
 import { Logo } from '../components/TopBar'
+import { ThemeToggle } from '../components/ThemeToggle'
 
 function friendlyAuthError(message: string): string {
   const lower = message.toLowerCase()
@@ -61,8 +62,9 @@ export function AuthPage() {
   }
 
   return (
-    <div className="flex min-h-dvh">
-      <aside className="relative hidden w-[46%] flex-col justify-between overflow-hidden bg-[#f2e9dc] p-10 lg:flex xl:p-12">
+    <div className="relative flex min-h-dvh">
+      <ThemeToggle floating className="fixed top-5 right-5 z-10" />
+      <aside className="relative hidden w-[46%] flex-col justify-between overflow-hidden bg-paper-2 p-10 lg:flex xl:p-12">
         <div className="absolute -right-20 -bottom-24 h-96 w-96 rounded-full bg-clay/10 blur-3xl" />
         <div className="absolute -top-16 -left-10 h-64 w-64 rounded-full bg-sage/10 blur-2xl" />
 
@@ -99,7 +101,7 @@ export function AuthPage() {
                 <div key={row.name} className="flex items-center gap-2 text-[12px]">
                   <span
                     className={`flex h-4 w-4 items-center justify-center rounded-[5px] border ${
-                      row.done ? 'border-transparent bg-sage text-white' : 'border-line-strong bg-white'
+                      row.done ? 'border-transparent bg-sage text-white' : 'border-line-strong bg-card'
                     }`}
                   >
                     {row.done ? <Check size={10} strokeWidth={3} /> : null}

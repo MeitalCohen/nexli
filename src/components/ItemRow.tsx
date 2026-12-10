@@ -3,6 +3,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { CalendarDays, GripVertical, Plus, StickyNote, Store } from 'lucide-react'
 import type { Item, ShoppingList } from '../lib/types'
 import { cn, colorTheme, formatDate, formatPrice } from '../lib/utils'
+import { useTheme } from '../state/ThemeContext'
 import { CheckBadge } from './ui'
 
 export function ItemRow({
@@ -22,7 +23,8 @@ export function ItemRow({
     id: item.id,
     disabled: !canEdit,
   })
-  const theme = colorTheme(list.color)
+  const { resolved } = useTheme()
+  const theme = colorTheme(list.color, resolved === 'dark')
   const hasPurchase = Boolean(item.store || item.purchasedAt || item.price !== null)
 
   return (

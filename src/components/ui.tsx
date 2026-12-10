@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, X } from 'lucide-react'
 import { cn, colorTheme, initials } from '../lib/utils'
+import { useTheme } from '../state/ThemeContext'
 import type { ListColor } from '../lib/types'
 
 /* ------------------------------------------------------------------ Modal */
@@ -51,7 +52,7 @@ export function Modal({
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
-      <div className="animate-fade absolute inset-0 bg-ink/35 backdrop-blur-[2px]" onClick={onClose} aria-hidden />
+      <div className="animate-fade absolute inset-0 bg-black/45 backdrop-blur-[2px]" onClick={onClose} aria-hidden />
       <div
         ref={panel}
         role="dialog"
@@ -299,10 +300,11 @@ export function EmojiTile({
   size?: number
   rounded?: string
 }) {
-  const theme = colorTheme(color)
+  const { resolved } = useTheme()
+  const theme = colorTheme(color, resolved === 'dark')
   return (
     <span
-      className={cn('inline-flex shrink-0 items-center justify-center', rounded)}
+      className={cn('emoji-tile inline-flex shrink-0 items-center justify-center', rounded)}
       style={{
         width: size,
         height: size,
@@ -332,7 +334,7 @@ export function ProgressBar({
   const theme = colorTheme(color)
   const pct = total === 0 ? 0 : Math.round((checked / total) * 100)
   return (
-    <div className={cn('h-1.5 w-full overflow-hidden rounded-full bg-paper-2', className)}>
+    <div className={cn('h-1.5 w-full overflow-hidden rounded-full bg-track', className)}>
       <div
         className="h-full rounded-full transition-[width] duration-500"
         style={{ width: `${pct}%`, background: theme.solid }}
@@ -358,7 +360,7 @@ export function CheckBadge({ checked, color, onClick, disabled }: {
       aria-label={checked ? 'Mark as not bought' : 'Mark as bought'}
       className={cn(
         'group/check flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[7px] border transition-all duration-150',
-        checked ? 'border-transparent' : 'border-line-strong/70 bg-white hover:border-ink/30',
+        checked ? 'border-transparent' : 'border-line-strong/80 bg-card hover:border-ink/40',
         disabled && !checked && 'cursor-default opacity-60',
         !disabled && 'active:scale-90',
       )}

@@ -75,19 +75,49 @@ export interface ColorTheme {
   ink: string
   soft: string
   solid: string
+  darkFrom: string
+  darkTo: string
+  darkInk: string
+  darkSoft: string
 }
 
 export const LIST_COLORS: ColorTheme[] = [
-  { key: 'clay', label: 'Terracotta', from: '#f7ddd2', to: '#eab9a4', ink: '#8f3a20', soft: '#f7e4dd', solid: '#c4553a' },
-  { key: 'sage', label: 'Sage', from: '#e2ecd9', to: '#c2d8b9', ink: '#3d5c43', soft: '#e3ecdf', solid: '#557a5c' },
-  { key: 'amber', label: 'Honey', from: '#fbe9c6', to: '#f0cf92', ink: '#7d5a12', soft: '#fbeccd', solid: '#c9902f' },
-  { key: 'ocean', label: 'Ocean', from: '#dcebf2', to: '#b3d2e0', ink: '#28506a', soft: '#deebf1', solid: '#37667f' },
-  { key: 'plum', label: 'Plum', from: '#f0dfe9', to: '#d8b9cd', ink: '#5f3453', soft: '#f1e1ec', solid: '#7a4b6b' },
-  { key: 'ink', label: 'Ink', from: '#e4e1da', to: '#c8c3b8', ink: '#2f2b24', soft: '#e9e6df', solid: '#4a453c' },
+  {
+    key: 'clay', label: 'Terracotta',
+    from: '#f7ddd2', to: '#eab9a4', ink: '#8f3a20', soft: '#f7e4dd', solid: '#c4553a',
+    darkFrom: '#3b241c', darkTo: '#4b2c21', darkInk: '#f0b09a', darkSoft: '#3a241d',
+  },
+  {
+    key: 'sage', label: 'Sage',
+    from: '#e2ecd9', to: '#c2d8b9', ink: '#3d5c43', soft: '#e3ecdf', solid: '#557a5c',
+    darkFrom: '#26332a', darkTo: '#34463a', darkInk: '#b6d6bc', darkSoft: '#24302a',
+  },
+  {
+    key: 'amber', label: 'Honey',
+    from: '#fbe9c6', to: '#f0cf92', ink: '#7d5a12', soft: '#fbeccd', solid: '#c9902f',
+    darkFrom: '#362c1a', darkTo: '#47391f', darkInk: '#e9c17d', darkSoft: '#362c1a',
+  },
+  {
+    key: 'ocean', label: 'Ocean',
+    from: '#dcebf2', to: '#b3d2e0', ink: '#28506a', soft: '#deebf1', solid: '#37667f',
+    darkFrom: '#1e2f38', darkTo: '#28414d', darkInk: '#a8cfe0', darkSoft: '#1e2f38',
+  },
+  {
+    key: 'plum', label: 'Plum',
+    from: '#f0dfe9', to: '#d8b9cd', ink: '#5f3453', soft: '#f1e1ec', solid: '#7a4b6b',
+    darkFrom: '#32222c', darkTo: '#422d3a', darkInk: '#e0b3d0', darkSoft: '#32222c',
+  },
+  {
+    key: 'ink', label: 'Ink',
+    from: '#e4e1da', to: '#c8c3b8', ink: '#2f2b24', soft: '#e9e6df', solid: '#4a453c',
+    darkFrom: '#2a2620', darkTo: '#38332b', darkInk: '#e6dfd2', darkSoft: '#2a2620',
+  },
 ]
 
-export function colorTheme(key: string): ColorTheme {
-  return LIST_COLORS.find((c) => c.key === key) ?? LIST_COLORS[0]
+export function colorTheme(key: string, dark = false): ColorTheme {
+  const theme = LIST_COLORS.find((c) => c.key === key) ?? LIST_COLORS[0]
+  if (!dark) return theme
+  return { ...theme, from: theme.darkFrom, to: theme.darkTo, ink: theme.darkInk, soft: theme.darkSoft }
 }
 
 export const LIST_EMOJIS = [
@@ -115,4 +145,18 @@ export const LIST_EMOJIS = [
 
 export function isEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim())
+}
+
+/** Deleted items sit in the list for this long before they are purged for good. */
+export const RETENTION_DAYS = 30
+
+export function deletedDaysLeft(deletedAt: string | null): number {
+  if (!deletedAt) return RETENTION_DAYS
+  const age = Date.now() - new Date(deletedAt).getTime()
+  return Math.max(0, Math.ceil(RETENTION_DAYS - age / 86_400_000))
+}
+
+export function isPurgeable(deletedAt: string | null): boolean {
+  if (!deletedAt) return false
+  return Date.now() - new Date(deletedAt).getTime() > RETENTION_DAYS * 86_400_000
 }

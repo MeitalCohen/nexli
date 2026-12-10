@@ -33,16 +33,22 @@ page.on('console', (msg) => {
 page.on('pageerror', (err) => errors.push(String(err)))
 
 const text = (sel) => page.$eval(sel, (el) => el.textContent?.trim() ?? '')
+const bodyText = () => page.evaluate(() => document.body.innerText)
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function clickByText(selector, needle) {
+async function clickByText(selector, needle, root = null) {
   const handle = await page.evaluateHandle(
-    (sel, txt) => [...document.querySelectorAll(sel)].find((el) => (el.textContent ?? '').includes(txt)),
+    (sel, txt, scopeSel) => {
+      const scope = scopeSel ? document.querySelector(scopeSel) : document
+      if (!scope) return null
+      return [...scope.querySelectorAll(sel)].find((el) => (el.textContent ?? '').includes(txt)) ?? null
+    },
     selector,
     needle,
+    root,
   )
   const element = handle.asElement()
-  if (!element) throw new Error(`No ${selector} containing “${needle}”`)
+  if (!element) throw new Error(`No ${selector} containing “${needle}”${root ? ` inside ${root}` : ''}`)
   await element.click()
 }
 
@@ -51,7 +57,16 @@ async function settle() {
   await wait(450)
 }
 
+async function openList(name) {
+  await page.goto(`${BASE}/#/`, { waitUntil: 'networkidle2' })
+  await settle()
+  await page.click(`a[aria-label="Open ${name}"]`)
+  await page.waitForSelector('h1')
+  await settle()
+}
+
 try {
+  // ------------------------------------------------------------------- home
   await page.goto(`${BASE}/#/`, { waitUntil: 'networkidle2' })
   await settle()
   await page.screenshot({ path: path.join(SHOTS, 'home.png'), fullPage: true })
@@ -60,7 +75,7 @@ try {
   check('home lists the seeded lists', cards.length === 3, cards.join(' | '))
   check('home shows progress copy', (await page.content()).includes('bought · 6 total'))
 
-  // ---------------------------------------------------------------- list page
+  // -------------------------------------------------------------- list page
   await page.click('a[aria-label="Open Board games"]')
   await page.waitForSelector('h1')
   await settle()
@@ -124,7 +139,32 @@ try {
   check('item dialog opens', (await text('[role="dialog"] h2')) === 'Item details')
   await page.screenshot({ path: path.join(SHOTS, 'item-dialog.png') })
   await page.keyboard.press('Escape')
-  await wait(300)
+  await wait(400)
+
+  // --------------------------------------------------- delete, restore, purge
+  await clickByText('li [role="button"]', 'Dixit')
+  await page.waitForSelector('[role="dialog"]')
+  await clickByText('button', 'Delete', '[role="dialog"]')
+  await wait(700)
+  const afterDelete = await bodyText()
+  check('deleting keeps the item in a Deleted section', afterDelete.includes('Kept for 30 days') && afterDelete.includes('Dixit'))
+  await page.screenshot({ path: path.join(SHOTS, 'deleted.png'), fullPage: true })
+
+  await page.click('button[title="Put it back on the list"]')
+  await wait(600)
+  const restored = await page.$$eval('li', (els) => els.some((el) => (el.textContent ?? '').includes('Dixit')))
+  check('restoring brings an item back', restored)
+
+  await clickByText('li [role="button"]', 'Dixit')
+  await page.waitForSelector('[role="dialog"]')
+  await clickByText('button', 'Delete', '[role="dialog"]')
+  await wait(600)
+  await page.click('button[aria-label="Delete Dixit permanently"]')
+  await page.waitForSelector('[role="dialog"]')
+  await clickByText('button', 'Delete forever', '[role="dialog"]')
+  await wait(700)
+  const stillThere = await page.$$eval('li', (els) => els.some((el) => (el.textContent ?? '').includes('Dixit')))
+  check('permanent delete removes it for good', !stillThere)
 
   // ------------------------------------------------------------ share dialog
   await clickByText('button', 'Share')
@@ -148,7 +188,7 @@ try {
 
   // -------------------------------------------------------------- new list
   await page.goto(`${BASE}/#/`, { waitUntil: 'networkidle2' })
-  await wait(400)
+  await wait(500)
   await clickByText('button', 'New list')
   await page.waitForSelector('[role="dialog"]')
   await wait(300)
@@ -158,6 +198,100 @@ try {
   await clickByText('button', 'Create list')
   await wait(900)
   check('creating a list navigates to it', (await text('h1')) === 'Camping trip', await text('h1'))
+
+  // ------------------------------------------------ photos are shrunk on upload
+  await page.click('button[aria-label="Add with a photo or details"]')
+  await page.waitForSelector('[role="dialog"]')
+  await page.type('#item-title', 'Big poster')
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 2600
+    canvas.height = 1800
+    const ctx = canvas.getContext('2d')
+    const gradient = ctx.createLinearGradient(0, 0, 2600, 1800)
+    gradient.addColorStop(0, '#c4553a')
+    gradient.addColorStop(0.5, '#f2e9dc')
+    gradient.addColorStop(1, '#37667f')
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, 2600, 1800)
+    ctx.fillStyle = 'rgba(255,255,255,0.6)'
+    for (let i = 0; i < 120; i++) {
+      ctx.fillRect(Math.random() * 2600, Math.random() * 1800, 40, 40)
+    }
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.95))
+    const file = new File([blob], 'big.jpg', { type: 'image/jpeg' })
+    const transfer = new DataTransfer()
+    transfer.items.add(file)
+    const input = document.querySelector('input[type=file]')
+    input.files = transfer.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await wait(1600)
+  await clickByText('button', 'Add item', '[role="dialog"]')
+  await wait(900)
+
+  const photo = await page.evaluate(async () => {
+    const db = JSON.parse(localStorage.getItem('gather.local.v1') ?? '{}')
+    const item = (db.items ?? []).find((entry) => entry.title === 'Big poster')
+    if (!item?.imageUrl) return null
+    const image = new Image()
+    image.src = item.imageUrl
+    await image.decode()
+    return { chars: item.imageUrl.length, width: image.naturalWidth, height: image.naturalHeight }
+  })
+  check(
+    'uploaded photos are resized and small',
+    Boolean(photo) && Math.max(photo.width, photo.height) <= 720 && photo.chars < 260_000,
+    photo ? `${photo.width}×${photo.height}, ${Math.round(photo.chars / 1024)} KB in storage` : 'no photo saved',
+  )
+
+  // ------------------------------------------------------- all bought → archive
+  await openList('Birthday for Noa')
+  const openBoxes = await page.$$('li [role="checkbox"]')
+  for (const box of openBoxes) {
+    const state = await box.evaluate((el) => el.getAttribute('aria-checked'))
+    if (state === 'false') {
+      await box.click()
+      await wait(220)
+    }
+  }
+  await page.waitForSelector('[role="dialog"]')
+  const promptTitle = await text('[role="dialog"] h2')
+  check('finishing a list offers the archive', promptTitle.includes("Everything's bought"), promptTitle)
+  await page.screenshot({ path: path.join(SHOTS, 'archive-prompt.png') })
+
+  await clickByText('button', 'Move to archive', '[role="dialog"]')
+  await wait(1000)
+  const homeAfterArchive = await bodyText()
+  check('archiving removes it from the main page', !homeAfterArchive.includes('Birthday for Noa'))
+
+  await page.click('a[href="#/archive"]')
+  await wait(700)
+  await settle()
+  const archiveText = await bodyText()
+  check('the archive page lists it', archiveText.includes('Birthday for Noa'))
+  await page.screenshot({ path: path.join(SHOTS, 'archive.png'), fullPage: true })
+
+  await clickByText('button', 'Restore')
+  await wait(1000)
+  check('restoring from the archive brings it back', (await bodyText()).includes('Birthday for Noa'))
+
+  // ------------------------------------------------------------------ themes
+  await page.evaluate(() => localStorage.setItem('gather.theme', 'dark'))
+  await page.reload({ waitUntil: 'networkidle2' })
+  await settle()
+  const themeAttr = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
+  check('dark theme is applied from storage', themeAttr === 'dark', String(themeAttr))
+  await page.screenshot({ path: path.join(SHOTS, 'dark-home.png'), fullPage: true })
+
+  await page.click('a[aria-label="Open Board games"]')
+  await wait(800)
+  await page.screenshot({ path: path.join(SHOTS, 'dark-list.png'), fullPage: true })
+
+  await page.click('button[aria-label^="Switch to"]')
+  await wait(400)
+  const themeAfterToggle = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
+  check('the theme toggle switches themes', themeAfterToggle === 'light', String(themeAfterToggle))
 
   // ------------------------------------------------------------------ mobile
   const mobile = await browser.newPage()

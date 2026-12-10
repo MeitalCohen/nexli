@@ -15,7 +15,7 @@ import type {
   ShareLink,
   ShoppingList,
 } from '../types'
-import { uid } from '../utils'
+import { isPurgeable, uid } from '../utils'
 
 function sb() {
   if (!supabase) throw new Error('Supabase is not configured.')
@@ -36,6 +36,7 @@ interface ListRow {
   emoji: string | null
   color: string | null
   currency: string | null
+  archived_at: string | null
   created_at: string
   updated_at: string
   items?: ItemRow[]
@@ -52,6 +53,7 @@ interface ItemRow {
   purchased_at: string | null
   price: number | string | null
   position: number
+  deleted_at: string | null
   created_at: string
 }
 
@@ -65,6 +67,7 @@ function mapList(row: ListRow, role: Role): ShoppingList {
     currency: row.currency ?? 'USD',
     ownerId: row.owner_id,
     role,
+    archivedAt: row.archived_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -82,6 +85,7 @@ function mapItem(row: ItemRow): Item {
     purchasedAt: row.purchased_at,
     price: row.price === null || row.price === undefined ? null : Number(row.price),
     position: row.position,
+    deletedAt: row.deleted_at ?? null,
     createdAt: row.created_at,
   }
 }
@@ -95,6 +99,7 @@ function itemPatchToRow(patch: ItemPatch): Record<string, unknown> {
   if (patch.store !== undefined) row.store = patch.store
   if (patch.purchasedAt !== undefined) row.purchased_at = patch.purchasedAt
   if (patch.price !== undefined) row.price = patch.price
+  if (patch.deletedAt !== undefined) row.deleted_at = patch.deletedAt
   return row
 }
 
@@ -105,6 +110,7 @@ function listPatchToRow(patch: ListPatch): Record<string, unknown> {
   if (patch.emoji !== undefined) row.emoji = patch.emoji
   if (patch.color !== undefined) row.color = patch.color
   if (patch.currency !== undefined) row.currency = patch.currency
+  if (patch.archivedAt !== undefined) row.archived_at = patch.archivedAt
   return row
 }
 
@@ -154,7 +160,7 @@ export const cloudBackend: Backend = {
     const [{ data: lists, error: listsError }, { data: members }] = await Promise.all([
       sb()
         .from('lists')
-        .select('*, items(id, checked, image_url, position)')
+        .select('*, items(id, checked, image_url, position, deleted_at)')
         .order('updated_at', { ascending: false }),
       sb().from('list_members').select('list_id, role').eq('email', user.email.toLowerCase()),
     ])
@@ -165,7 +171,9 @@ export const cloudBackend: Backend = {
 
     return ((lists ?? []) as ListRow[]).map((row) => {
       const role: Role = row.owner_id === user.id ? 'owner' : (memberRoles.get(row.id) ?? 'viewer')
-      const items = [...(row.items ?? [])].sort((a, b) => a.position - b.position)
+      const items = [...(row.items ?? [])]
+        .filter((item) => !item.deleted_at)
+        .sort((a, b) => a.position - b.position)
       return {
         ...mapList(row, role),
         itemCount: items.length,
@@ -203,7 +211,10 @@ export const cloudBackend: Backend = {
       .order('position', { ascending: true })
     if (itemsError) fail('Could not load the items', itemsError)
 
-    return { list: mapList(row, role), items: ((items ?? []) as ItemRow[]).map(mapItem) }
+    return {
+      list: mapList(row, role),
+      items: ((items ?? []) as ItemRow[]).map(mapItem).filter((item) => !isPurgeable(item.deletedAt)),
+    }
   },
 
   async createList(input: NewListInput): Promise<ShoppingList> {
@@ -394,7 +405,7 @@ export const cloudBackend: Backend = {
   async uploadImage(file: File): Promise<string> {
     const user = await cloudBackend.currentUser()
     if (!user) throw new Error('Please sign in first.')
-    const blob = await compressImage(file, 1100, 0.82)
+    const blob = await compressImage(file)
     const path = `${user.id}/${uid()}.jpg`
     const { error } = await sb()
       .storage.from('item-images')

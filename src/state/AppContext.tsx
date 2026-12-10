@@ -157,10 +157,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
             className={[
               'animate-rise pointer-events-auto max-w-[min(92vw,26rem)] rounded-full border px-4 py-2.5 text-[13px] font-medium shadow-lift backdrop-blur',
               toast.tone === 'error'
-                ? 'border-clay/25 bg-[#fff3ef]/95 text-clay-deep'
+                ? 'border-clay/30 bg-clay-soft/95 text-clay-deep'
                 : toast.tone === 'success'
-                  ? 'border-sage/25 bg-[#f2f8ef]/95 text-sage'
-                  : 'border-line bg-white/95 text-ink',
+                  ? 'border-sage/30 bg-sage-soft/95 text-sage'
+                  : 'border-line bg-card/95 text-ink',
             ].join(' ')}
             role="status"
           >

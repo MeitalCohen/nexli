@@ -7,6 +7,8 @@ import { useListData } from '../hooks/useListData'
 import { ItemsList } from '../components/ItemsList'
 import { ListHeader } from '../components/ListHeader'
 import { ItemDialog, type ItemDraft } from '../components/ItemDialog'
+import { ConfirmDialog } from '../components/ui'
+import { DeletedItemsSection } from '../components/DeletedItemsSection'
 
 export function SharePage({ token }: { token: string }) {
   const { backend, notify } = useApp()
@@ -16,11 +18,16 @@ export function SharePage({ token }: { token: string }) {
   const [newTitle, setNewTitle] = useState('')
   const [adding, setAdding] = useState(false)
   const [dialog, setDialog] = useState<{ mode: 'new' | 'edit'; item: Item | null } | null>(null)
+  const [purging, setPurging] = useState<Item | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const canEdit = list?.role === 'editor'
-  const checked = items.filter((item) => item.checked).length
-  const spent = items.reduce((sum, item) => (item.checked && item.price !== null ? sum + item.price : sum), 0)
+  const activeItems = items.filter((item) => !item.deletedAt)
+  const deletedItems = items
+    .filter((item) => item.deletedAt)
+    .sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? ''))
+  const checked = activeItems.filter((item) => item.checked).length
+  const spent = activeItems.reduce((sum, item) => (item.checked && item.price !== null ? sum + item.price : sum), 0)
 
   async function addFromInput(event: FormEvent) {
     event.preventDefault()
@@ -78,13 +85,41 @@ export function SharePage({ token }: { token: string }) {
     }
   }
 
-  async function deleteItem(item: Item) {
+  async function trashItem(item: Item) {
+    const deletedAt = new Date().toISOString()
+    setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, deletedAt } : entry)))
+    markBusy(true)
+    try {
+      await backend.updateItem(scope, item.id, { deletedAt })
+    } catch {
+      notify('Could not delete that item.', 'error')
+      setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, deletedAt: null } : entry)))
+    } finally {
+      markBusy(false)
+    }
+  }
+
+  async function restoreItem(item: Item) {
+    setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, deletedAt: null } : entry)))
+    markBusy(true)
+    try {
+      await backend.updateItem(scope, item.id, { deletedAt: null })
+    } catch {
+      notify('Could not restore that item.', 'error')
+    } finally {
+      markBusy(false)
+    }
+  }
+
+  async function purgeItem(item: Item) {
     setItems((current) => current.filter((entry) => entry.id !== item.id))
+    setPurging(null)
     markBusy(true)
     try {
       await backend.deleteItem(scope, item.id)
     } catch {
-      notify('Could not remove that item.', 'error')
+      notify('Could not delete that item.', 'error')
+      setItems((current) => [...current, item])
     } finally {
       markBusy(false)
     }
@@ -138,7 +173,7 @@ export function SharePage({ token }: { token: string }) {
 
       <ListHeader
         list={list}
-        total={items.length}
+        total={activeItems.length}
         checked={checked}
         canEdit={false}
         badge={
@@ -177,13 +212,13 @@ export function SharePage({ token }: { token: string }) {
 
       <div className="mt-6 mb-2.5 flex items-center justify-between px-1">
         <p className="text-[11px] font-semibold tracking-[0.14em] text-muted uppercase">
-          {items.length ? `${items.length} items` : 'Items'}
+          {activeItems.length ? `${activeItems.length} items` : 'Items'}
         </p>
       </div>
 
-      {items.length ? (
+      {activeItems.length ? (
         <ItemsList
-          items={items}
+          items={activeItems}
           list={list}
           canEdit={canEdit}
           onToggle={toggle}
@@ -196,6 +231,13 @@ export function SharePage({ token }: { token: string }) {
           <p className="mt-2 text-[15px] font-medium text-ink">Nothing on this list yet</p>
         </div>
       )}
+
+      <DeletedItemsSection
+        items={deletedItems}
+        canEdit={canEdit}
+        onRestore={(item) => void restoreItem(item)}
+        onPurge={(item) => setPurging(item)}
+      />
 
       {spent > 0 ? (
         <div className="mt-6 flex items-center justify-between rounded-2xl border border-line bg-card px-4 py-3">
@@ -214,7 +256,16 @@ export function SharePage({ token }: { token: string }) {
         canEdit={canEdit}
         onClose={() => setDialog(null)}
         onSubmit={saveDialog}
-        onDelete={dialog?.item ? () => void deleteItem(dialog.item as Item) : undefined}
+        onDelete={dialog?.item ? () => void trashItem(dialog.item as Item) : undefined}
+      />
+
+      <ConfirmDialog
+        open={Boolean(purging)}
+        title={`Delete “${purging?.title ?? ''}” forever?`}
+        description="This removes the item for good. There is no restore after this."
+        confirmLabel="Delete forever"
+        onClose={() => setPurging(null)}
+        onConfirm={() => purging && void purgeItem(purging)}
       />
 
       <p className="mt-8 text-center text-[11px] text-muted">

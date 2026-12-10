@@ -153,6 +153,7 @@ export function ItemDialog({
                   onDelete()
                   onClose()
                 }}
+                title="Moves to Deleted for 30 days"
               >
                 <Trash2 size={14} />
                 Delete
@@ -205,7 +206,7 @@ export function ItemDialog({
               </button>
             )}
             {uploading && draft.imageUrl ? (
-              <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-white/60">
+              <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-card/70">
                 <Loader2 size={18} className="animate-spin text-clay" />
               </span>
             ) : null}
@@ -298,7 +299,7 @@ export function ItemDialog({
                 </label>
                 <input
                   id="item-store"
-                  className="field bg-white"
+                  className="field bg-card"
                   value={draft.store ?? ''}
                   onChange={(event) => update('store', event.target.value || null)}
                   placeholder="Where"
@@ -313,7 +314,7 @@ export function ItemDialog({
                 <input
                   id="item-date"
                   type="date"
-                  className="field bg-white"
+                  className="field bg-card"
                   value={draft.purchasedAt ?? ''}
                   onChange={(event) => update('purchasedAt', event.target.value || null)}
                   disabled={!canEdit}
@@ -333,7 +334,7 @@ export function ItemDialog({
                   </span>
                   <input
                     id="item-price"
-                    className="field bg-white pl-8 tabular-nums"
+                    className="field bg-card pl-8 tabular-nums"
                     value={priceText}
                     onChange={(event) => setPriceText(event.target.value)}
                     inputMode="decimal"
@@ -349,7 +350,12 @@ export function ItemDialog({
         {error ? (
           <p className="rounded-xl bg-clay-soft/70 px-3 py-2 text-[12.5px] font-medium text-clay-deep">{error}</p>
         ) : null}
-        <p className="hidden text-[11px] text-muted sm:block">Tip: press ⌘↵ to save.</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-muted">
+            {mode === 'edit' ? 'Deleted items stay in the list for 30 days.' : 'Photos are resized to keep lists light.'}
+          </p>
+          <p className="hidden text-[11px] text-muted sm:block">Tip: press ⌘↵ to save.</p>
+        </div>
       </div>
     </Modal>
   )

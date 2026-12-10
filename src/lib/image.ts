@@ -1,6 +1,10 @@
-/** Turn a picked photo into a small, friendly JPEG before it is stored anywhere. */
-export async function compressImage(file: File, maxSize = 1000, quality = 0.82): Promise<Blob> {
+/** Photos are deliberately tiny: a 720px JPEG that stays under ~120 KB. */
+export const MAX_SOURCE_BYTES = 25 * 1024 * 1024
+const TARGET_BYTES = 120 * 1024
+
+export async function compressImage(file: File, maxSize = 720, quality = 0.7): Promise<Blob> {
   if (!file.type.startsWith('image/')) throw new Error('That file is not an image.')
+  if (file.size > MAX_SOURCE_BYTES) throw new Error('That photo is too big — pick one under 25 MB.')
 
   const bitmap = await loadBitmap(file)
   const scale = Math.min(1, maxSize / Math.max(bitmap.width, bitmap.height))
@@ -15,11 +19,26 @@ export async function compressImage(file: File, maxSize = 1000, quality = 0.82):
   ctx.drawImage(bitmap, 0, 0, width, height)
   if ('close' in bitmap) bitmap.close()
 
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, 'image/jpeg', quality),
-  )
-  if (!blob) throw new Error('Could not process that image.')
+  let blob = await canvasToJpeg(canvas, quality)
+  let attempt = quality
+  // Keep shrinking the quality until the file is genuinely small.
+  while (blob.size > TARGET_BYTES && attempt > 0.4) {
+    attempt = Math.round((attempt - 0.1) * 10) / 10
+    const next = await canvasToJpeg(canvas, attempt)
+    if (next.size >= blob.size) break
+    blob = next
+  }
   return blob
+}
+
+function canvasToJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('Could not process that image.'))),
+      'image/jpeg',
+      quality,
+    )
+  })
 }
 
 async function loadBitmap(file: File): Promise<ImageBitmap> {

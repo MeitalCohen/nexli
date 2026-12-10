@@ -1,6 +1,7 @@
 import { ArrowUpRight, MoreHorizontal, PencilLine, Trash2 } from 'lucide-react'
 import type { ListSummary } from '../lib/types'
 import { colorTheme } from '../lib/utils'
+import { useTheme } from '../state/ThemeContext'
 import { EmojiTile, Menu, ProgressBar } from './ui'
 
 export function ListCard({
@@ -10,7 +11,8 @@ export function ListCard({
   list: ListSummary
   onDelete?: (list: ListSummary) => void
 }) {
-  const theme = colorTheme(list.color)
+  const { resolved } = useTheme()
+  const theme = colorTheme(list.color, resolved === 'dark')
   const shared = list.role !== 'owner'
 
   return (

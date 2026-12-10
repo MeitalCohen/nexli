@@ -184,6 +184,69 @@ select public.expect(
 );
 
 -- --------------------------------------------------------------------------
+-- Deleted items linger (crossed out) for 30 days, then disappear
+-- --------------------------------------------------------------------------
+select public.share_item_update(
+  '33333333-3333-4333-8333-333333333333',
+  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
+  jsonb_build_object('deleted_at', now() - interval '1 day')
+);
+
+select public.expect(
+  exists (
+    select 1 from jsonb_array_elements(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') e
+    where e ->> 'id' = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3' and e ->> 'deletedAt' is not null
+  ),
+  'soft-deleted items stay on the list'
+);
+
+select public.expect(
+  jsonb_array_length(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') = 3,
+  'soft delete does not remove the row'
+);
+
+-- Past the 30 day window the item is hidden even before the purge runs.
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+update public.items set deleted_at = now() - interval '40 days'
+ where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3';
+
+set role anon;
+select public.expect(
+  not exists (
+    select 1 from jsonb_array_elements(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') e
+    where e ->> 'id' = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3'
+  ),
+  'items older than 30 days are hidden from shares'
+);
+
+-- Restore through the link
+select public.share_item_update(
+  '33333333-3333-4333-8333-333333333333',
+  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
+  '{"deleted_at":null}'::jsonb
+);
+select public.expect(
+  exists (
+    select 1 from jsonb_array_elements(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') e
+    where e ->> 'id' = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3' and e ->> 'deletedAt' is null
+  ),
+  'restoring brings the item back'
+);
+
+-- The purge removes only what is past the window
+reset role;
+update public.items set deleted_at = now() - interval '40 days'
+ where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3';
+select public.expect((select public.purge_deleted_items()) = 1, 'purge removes expired deleted items');
+select public.expect(
+  not exists (select 1 from public.items where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3'),
+  'purged item is gone for good'
+);
+
+-- --------------------------------------------------------------------------
 -- Turning the link off really revokes it
 -- --------------------------------------------------------------------------
 reset role;
