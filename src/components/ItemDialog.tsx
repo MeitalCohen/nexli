@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, ImagePlus, Loader2, Store, Tag, Trash2, X } from 'lucide-react'
 import type { Item, ShoppingList } from '../lib/types'
-import { formatDate, todayInput } from '../lib/utils'
+import { cn, currencySymbol, formatDate, todayInput } from '../lib/utils'
 import { useApp } from '../state/AppContext'
 import { Avatar, Modal, Switch } from './ui'
 
@@ -13,6 +13,7 @@ export interface ItemDraft {
   store: string | null
   purchasedAt: string | null
   price: number | null
+  currency: string
 }
 
 const EMPTY: ItemDraft = {
@@ -23,15 +24,7 @@ const EMPTY: ItemDraft = {
   store: null,
   purchasedAt: null,
   price: null,
-}
-
-function currencySymbol(currency: string): string {
-  try {
-    const parts = new Intl.NumberFormat(undefined, { style: 'currency', currency }).formatToParts(0)
-    return parts.find((part) => part.type === 'currency')?.value ?? currency
-  } catch {
-    return currency
-  }
+  currency: 'USD',
 }
 
 function parsePrice(input: string): number | null {
@@ -79,10 +72,11 @@ export function ItemDialog({
         store: item.store,
         purchasedAt: item.purchasedAt,
         price: item.price,
+        currency: item.currency || list.currency,
       })
       setPriceText(item.price === null ? '' : String(item.price))
     } else {
-      setDraft(EMPTY)
+      setDraft({ ...EMPTY, currency: list.currency })
       setPriceText('')
     }
     setError(null)
@@ -134,7 +128,8 @@ export function ItemDialog({
     }
   }
 
-  const symbol = currencySymbol(list.currency)
+  const currencies = useMemo(() => [...new Set([list.currency, 'ILS', 'USD'])], [list.currency])
+  const symbol = currencySymbol(draft.currency)
 
   return (
     <Modal
@@ -324,10 +319,37 @@ export function ItemDialog({
                 ) : null}
               </div>
               <div>
-                <label className="label" htmlFor="item-price">
-                  <Tag size={11} className="mr-1 inline" />
-                  Price <span className="normal-case tracking-normal text-muted/70">optional</span>
-                </label>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label className="label mb-0" htmlFor="item-price">
+                    <Tag size={11} className="mr-1 inline" />
+                    Price
+                  </label>
+                  <div
+                    className="flex items-center gap-0.5 rounded-md border border-line bg-paper-2/70 p-0.5"
+                    role="group"
+                    aria-label="Price currency"
+                  >
+                    {currencies.map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => update('currency', code)}
+                        aria-pressed={draft.currency === code}
+                        aria-label={code === 'ILS' ? 'Shekels' : code === 'USD' ? 'US dollars' : code}
+                        title={code}
+                        disabled={!canEdit}
+                        className={cn(
+                          'rounded px-1.5 py-0.5 text-[11px] leading-none font-semibold transition',
+                          draft.currency === code
+                            ? 'bg-card text-ink shadow-sm'
+                            : 'text-muted hover:text-ink',
+                        )}
+                      >
+                        {currencySymbol(code)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="relative">
                   <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[13px] text-muted">
                     {symbol}

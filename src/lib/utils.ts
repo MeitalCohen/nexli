@@ -28,6 +28,36 @@ export function formatPrice(price: number | null | undefined, currency: string):
 }
 
 /** `2024-05-03` → local `3 May 2024`; never shifts a day because of time zones. */
+export function currencySymbol(currency: string): string {
+  try {
+    const parts = new Intl.NumberFormat(undefined, { style: 'currency', currency }).formatToParts(0)
+    return parts.find((part) => part.type === 'currency')?.value ?? currency
+  } catch {
+    return currency
+  }
+}
+
+/** Split what was spent into one sum per currency (prices are stored per item). */
+export function spentByCurrency(
+  items: Item[],
+  fallbackCurrency: string,
+): Array<{ currency: string; amount: number }> {
+  const totals = new Map<string, number>()
+  for (const item of items) {
+    if (!item.checked || item.price === null) continue
+    const currency = item.currency || fallbackCurrency
+    totals.set(currency, (totals.get(currency) ?? 0) + item.price)
+  }
+  return [...totals.entries()]
+    .map(([currency, amount]) => ({ currency, amount }))
+    .sort((a, b) => {
+      // The list's own currency comes first, then the rest.
+      if (a.currency === fallbackCurrency && b.currency !== fallbackCurrency) return -1
+      if (b.currency === fallbackCurrency && a.currency !== fallbackCurrency) return 1
+      return a.currency.localeCompare(b.currency)
+    })
+}
+
 export function formatDate(value: string | null | undefined): string {
   if (!value) return ''
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)

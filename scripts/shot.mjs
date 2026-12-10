@@ -28,8 +28,16 @@ await page.goto(url, { waitUntil: 'networkidle2' })
 await page.evaluate(() => document.fonts.ready)
 if (click) {
   for (const selector of click.split('|')) {
-    await page.waitForSelector(selector, { visible: true, timeout: 8000 })
-    await page.evaluate((sel) => document.querySelector(sel)?.click(), selector)
+    if (selector.startsWith('text=')) {
+      const needle = selector.slice(5)
+      await page.evaluate((txt) => {
+        const rows = [...document.querySelectorAll('li [role="button"][tabindex="0"]')]
+        rows.find((row) => (row.textContent ?? '').includes(txt))?.click()
+      }, needle)
+    } else {
+      await page.waitForSelector(selector, { visible: true, timeout: 8000 })
+      await page.evaluate((sel) => document.querySelector(sel)?.click(), selector)
+    }
     await new Promise((resolve) => setTimeout(resolve, 900))
   }
 }

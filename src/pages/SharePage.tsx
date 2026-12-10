@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowUpRight, Eye, Loader2, Lock, Plus, Share2 } from 'lucide-react'
 import type { Item, Scope } from '../lib/types'
-import { contributorList, formatPrice, orderItems, withPositions } from '../lib/utils'
+import { contributorList, orderItems, withPositions } from '../lib/utils'
 import { usePageTitle } from '../lib/title'
 import { useApp } from '../state/AppContext'
 import { useListData } from '../hooks/useListData'
@@ -10,6 +10,7 @@ import { ListHeader } from '../components/ListHeader'
 import { ItemDialog, type ItemDraft } from '../components/ItemDialog'
 import { ConfirmDialog } from '../components/ui'
 import { DeletedItemsSection } from '../components/DeletedItemsSection'
+import { SpentTotals } from '../components/SpentTotals'
 
 export function SharePage({ token }: { token: string }) {
   const { backend, notify } = useApp()
@@ -32,7 +33,6 @@ export function SharePage({ token }: { token: string }) {
     .sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? ''))
   const checked = bought.length
   const contributors = useMemo(() => contributorList(items), [items])
-  const spent = activeItems.reduce((sum, item) => (item.checked && item.price !== null ? sum + item.price : sum), 0)
 
   async function addFromInput(event: FormEvent) {
     event.preventDefault()
@@ -285,14 +285,7 @@ export function SharePage({ token }: { token: string }) {
         onPurge={(item) => setPurging(item)}
       />
 
-      {spent > 0 ? (
-        <div className="mt-6 flex items-center justify-between rounded-2xl border border-line bg-card px-4 py-3">
-          <span className="text-[12.5px] text-muted">Bought so far</span>
-          <span className="font-display text-[16px] font-semibold tabular-nums text-ink">
-            {formatPrice(spent, list.currency)}
-          </span>
-        </div>
-      ) : null}
+      <SpentTotals items={activeItems} fallbackCurrency={list.currency} />
 
       <ItemDialog
         open={Boolean(dialog)}

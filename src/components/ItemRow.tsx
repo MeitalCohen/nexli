@@ -131,7 +131,7 @@ export function ItemRow({
                   className="chip font-semibold tabular-nums"
                   style={{ background: theme.soft, color: theme.ink }}
                 >
-                  {formatPrice(item.price, list.currency)}
+                  {formatPrice(item.price, item.currency ?? list.currency)}
                 </span>
               ) : null}
               {!hasPurchase && canEdit ? (

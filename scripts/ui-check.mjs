@@ -120,6 +120,19 @@ try {
   await settle()
   const title = await text('h1')
   check('opens the list', title === 'Board games', title)
+
+  const totalsText = () =>
+    page.evaluate(() => {
+      const label = [...document.querySelectorAll('span')].find(
+        (el) => el.textContent?.trim() === 'Bought so far',
+      )
+      return label?.parentElement?.textContent ?? ''
+    })
+  check(
+    'the totals split shekels and dollars',
+    (await totalsText()).includes('₪120') && (await totalsText()).includes('$44.90'),
+    await totalsText(),
+  )
   check('the browser tab names the list', (await page.title()).includes('Board games · Tally'), await page.title())
   const rows = await page.$$('li')
   check('list renders six items', rows.length === 6, `${rows.length} rows`)
@@ -343,8 +356,21 @@ try {
   await page.waitForSelector('[role="dialog"]')
   const itemAuthor = await text('[role="dialog"]')
   check('items show who added them', itemAuthor.includes('Added by') && itemAuthor.includes('Nimrod Vein'))
-  await page.keyboard.press('Escape')
-  await wait(300)
+
+  // --------------------------------------------- price an item in shekels
+  await page.click('[role="dialog"] [role="switch"]')
+  await wait(250)
+  await page.click('[role="dialog"] button[aria-label="Shekels"]')
+  await page.type('#item-price', '100')
+  await clickByText('button', 'Save changes', '[role="dialog"]')
+  await wait(800)
+  const shekelTotal = await page.evaluate(() => {
+    const label = [...document.querySelectorAll('span')].find(
+      (el) => el.textContent?.trim() === 'Bought so far',
+    )
+    return label?.parentElement?.textContent ?? ''
+  })
+  check('an item can be priced in shekels', shekelTotal.includes('₪100') && !shekelTotal.includes('$'), shekelTotal)
 
   // ------------------------------------------------------- all bought → archive
   await openList('Birthday for Noa')

@@ -53,6 +53,7 @@ interface ItemRow {
   store: string | null
   purchased_at: string | null
   price: number | string | null
+  currency: string | null
   position: number
   deleted_at: string | null
   created_by: string | null
@@ -88,6 +89,7 @@ function mapItem(row: ItemRow): Item {
     store: row.store,
     purchasedAt: row.purchased_at,
     price: row.price === null || row.price === undefined ? null : Number(row.price),
+    currency: row.currency ?? null,
     position: row.position,
     deletedAt: row.deleted_at ?? null,
     createdBy: row.created_by ?? null,
@@ -105,6 +107,7 @@ function itemPatchToRow(patch: ItemPatch): Record<string, unknown> {
   if (patch.store !== undefined) row.store = patch.store
   if (patch.purchasedAt !== undefined) row.purchased_at = patch.purchasedAt
   if (patch.price !== undefined) row.price = patch.price
+  if (patch.currency !== undefined) row.currency = patch.currency
   if (patch.deletedAt !== undefined) row.deleted_at = patch.deletedAt
   return row
 }
@@ -310,6 +313,7 @@ export const cloudBackend: Backend = {
           store: input.store ?? null,
           purchased_at: input.purchasedAt ?? null,
           price: input.price ?? null,
+          currency: input.currency ?? null,
         },
       })
       if (error) fail('Could not add that item', error)
@@ -336,6 +340,7 @@ export const cloudBackend: Backend = {
         store: input.store ?? null,
         purchased_at: input.purchasedAt ?? null,
         price: input.price ?? null,
+        currency: input.currency ?? null,
         position,
       })
       .select('*')
@@ -492,6 +497,7 @@ export const cloudBackend: Backend = {
           store: item.store,
           purchased_at: item.purchasedAt,
           price: item.price,
+          currency: item.currency,
           position: index,
         })),
       )

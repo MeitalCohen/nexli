@@ -222,7 +222,7 @@ $$;
 select public.share_item_update(
   '33333333-3333-4333-8333-333333333333',
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
-  '{"checked":true,"store":"The Puzzle Shop","price":44.9,"purchased_at":"2025-11-14"}'::jsonb
+  '{"checked":true,"store":"The Puzzle Shop","price":44.9,"currency":"ILS","purchased_at":"2025-11-14"}'::jsonb
 );
 
 select public.expect(
@@ -236,6 +236,10 @@ select public.expect(
 select public.expect(
   (select public.share_read('33333333-3333-4333-8333-333333333333') -> 'items' -> 0 ->> 'purchasedAt') = '2025-11-14',
   'purchase date round-trips as YYYY-MM-DD'
+);
+select public.expect(
+  (select public.share_read('33333333-3333-4333-8333-333333333333') -> 'items' -> 0 ->> 'currency') = 'ILS',
+  'item currency round-trips through the link'
 );
 
 select public.share_reorder(

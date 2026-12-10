@@ -172,7 +172,7 @@ export function ListFormDialog({
           </div>
           <div>
             <label className="label" htmlFor="list-currency">
-              Currency
+              Default currency
             </label>
             <select
               id="list-currency"
@@ -186,6 +186,7 @@ export function ListFormDialog({
                 </option>
               ))}
             </select>
+            <p className="mt-1 text-[10.5px] text-muted">New items start in this currency.</p>
           </div>
         </div>
 

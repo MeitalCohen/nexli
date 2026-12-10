@@ -32,6 +32,7 @@ create table if not exists public.items (
   store        text,
   purchased_at date,
   price        numeric(12, 2),
+  currency     text,
   position     integer not null default 0,
   deleted_at   timestamptz,
   created_by   uuid references auth.users (id) on delete set null,
@@ -44,6 +45,7 @@ create index if not exists items_deleted_idx on public.items (list_id, deleted_a
 -- Existing installs: add the newer columns without touching data.
 alter table public.lists add column if not exists archived_at timestamptz;
 alter table public.items add column if not exists deleted_at timestamptz;
+alter table public.items add column if not exists currency text;
 alter table public.lists add column if not exists owner_name text;
 alter table public.items add column if not exists created_by uuid references auth.users (id) on delete set null;
 alter table public.items add column if not exists created_by_name text;
@@ -332,6 +334,7 @@ begin
                'store', i.store,
                'purchasedAt', to_char(i.purchased_at, 'YYYY-MM-DD'),
                'price', i.price,
+               'currency', i.currency,
                'position', i.position,
                'deletedAt', i.deleted_at,
                'createdBy', i.created_by,
@@ -384,7 +387,7 @@ begin
 
   select coalesce(max(position), -1) + 1 into v_pos from public.items where list_id = v_link.list_id;
 
-  insert into public.items (list_id, title, image_url, note, checked, store, purchased_at, price, position)
+  insert into public.items (list_id, title, image_url, note, checked, store, purchased_at, price, currency, position)
   values (
     v_link.list_id,
     coalesce(nullif(p_item ->> 'title', ''), 'Untitled'),
@@ -394,6 +397,7 @@ begin
     nullif(p_item ->> 'store', ''),
     nullif(p_item ->> 'purchased_at', '')::date,
     nullif(p_item ->> 'price', '')::numeric,
+    nullif(p_item ->> 'currency', ''),
     v_pos
   )
   returning * into v_item;
@@ -408,6 +412,7 @@ begin
     'store', v_item.store,
     'purchasedAt', to_char(v_item.purchased_at, 'YYYY-MM-DD'),
     'price', v_item.price,
+    'currency', v_item.currency,
     'position', v_item.position,
     'deletedAt', v_item.deleted_at,
     'createdBy', v_item.created_by,
@@ -438,6 +443,7 @@ begin
     store        = case when p_patch ? 'store'        then nullif(p_patch ->> 'store', '')                       else store end,
     purchased_at = case when p_patch ? 'purchased_at' then nullif(p_patch ->> 'purchased_at', '')::date          else purchased_at end,
     price        = case when p_patch ? 'price'        then nullif(p_patch ->> 'price', '')::numeric              else price end,
+    currency     = case when p_patch ? 'currency'     then nullif(p_patch ->> 'currency', '')                   else currency end,
     deleted_at   = case when p_patch ? 'deleted_at'   then nullif(p_patch ->> 'deleted_at', '')::timestamptz      else deleted_at end
   where id = p_item_id and list_id = v_link.list_id;
 end;

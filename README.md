@@ -15,6 +15,8 @@ account. Arrange them however you like; Tally keeps count.
 - **Items with detail** — photo, note, and a bought tick. Ticking an item reveals
   *where*, *when* and *how much* (price is optional), and moves it to the **Bought**
   group at the bottom of the list.
+- **Shekels or dollars per item** — pick ₪ or $ when you record a price; the *Bought so
+  far* card keeps a separate total for each currency.
 - **Rearrange anything** — drag the handle, or use the keyboard (space, arrows).
 - **Nothing disappears by accident** — deleting an item moves it to the list's **Deleted**
   section, crossed out at the end of the list, for 30 days. Restore it, or remove it for good.
@@ -285,7 +287,8 @@ rewrite rules.
   section is a safety net, not storage.
 - **Demo mode is per browser.** Clearing site data clears the lists. Use the share snapshot
   to move a list between browsers.
-- **Currency is per list** and used only for display and the "bought so far" total.
+- **Currency is per item.** Each list has a default (used for new items), but any item can
+  be priced in shekels or dollars, and the totals card shows one sum per currency.
 - **Viewers** can open item details but cannot change anything; the API enforces this too,
   not just the UI.
 - **Deleting a list** removes it for everyone it was shared with.

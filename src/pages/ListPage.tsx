@@ -13,13 +13,14 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { Item, Scope } from '../lib/types'
-import { cn, contributorList, formatPrice, orderItems, pluralize, withPositions } from '../lib/utils'
+import { cn, contributorList, orderItems, pluralize, withPositions } from '../lib/utils'
 import { usePageTitle } from '../lib/title'
 import { useApp } from '../state/AppContext'
 import { useListData } from '../hooks/useListData'
 import { ItemsList } from '../components/ItemsList'
 import { ListHeader } from '../components/ListHeader'
 import { DeletedItemsSection } from '../components/DeletedItemsSection'
+import { SpentTotals } from '../components/SpentTotals'
 import { ListFormDialog } from '../components/ListFormDialog'
 import { ShareDialog } from '../components/ShareDialog'
 import { ItemDialog, type ItemDraft } from '../components/ItemDialog'
@@ -50,7 +51,6 @@ export function ListPage({ listId }: { listId: string }) {
     .sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? ''))
   const checked = bought.length
   const contributors = useMemo(() => contributorList(items), [items])
-  const spent = activeItems.reduce((sum, item) => (item.checked && item.price !== null ? sum + item.price : sum), 0)
   const canEdit = list?.role !== 'viewer'
   const isOwner = list?.role === 'owner'
 
@@ -456,14 +456,7 @@ export function ListPage({ listId }: { listId: string }) {
         onPurge={(item) => setPurging(item)}
       />
 
-      {spent > 0 ? (
-        <div className="mt-6 flex items-center justify-between rounded-2xl border border-line bg-card px-4 py-3">
-          <span className="text-[12.5px] text-muted">Bought so far</span>
-          <span className="font-display text-[16px] font-semibold tabular-nums text-ink">
-            {formatPrice(spent, list.currency)}
-          </span>
-        </div>
-      ) : null}
+      <SpentTotals items={activeItems} fallbackCurrency={list.currency} />
 
       <p className="mt-8 text-center text-[11px] text-muted">
         {canEdit ? 'Drag the handle to reorder · click an item for notes and photos' : 'Tap an item to see its details'}

@@ -39,6 +39,7 @@ export interface Item {
   store: string | null
   purchasedAt: string | null
   price: number | null
+  currency: string | null
   position: number
   deletedAt: string | null
   createdBy: string | null
@@ -74,7 +75,10 @@ export type ListPatch = Partial<
 >
 
 export type ItemPatch = Partial<
-  Pick<Item, 'title' | 'imageUrl' | 'note' | 'checked' | 'store' | 'purchasedAt' | 'price' | 'deletedAt'>
+  Pick<
+    Item,
+    'title' | 'imageUrl' | 'note' | 'checked' | 'store' | 'purchasedAt' | 'price' | 'currency' | 'deletedAt'
+  >
 >
 
 /** Where a page is reading a list from: your own account or a public share token. */
@@ -88,4 +92,5 @@ export interface NewItem {
   store?: string | null
   purchasedAt?: string | null
   price?: number | null
+  currency?: string | null
 }

@@ -22,6 +22,7 @@ export interface SnapshotPayload {
     s?: string
     d?: string
     p?: number
+    cur?: string
   }>
 }
 
@@ -44,6 +45,7 @@ export function buildSnapshot(list: ShoppingList, items: Item[]): SnapshotPayloa
       if (item.store) out.s = item.store
       if (item.purchasedAt) out.d = item.purchasedAt
       if (item.price !== null) out.p = item.price
+      if (item.currency) out.cur = item.currency
       return out
     }),
   }
@@ -97,6 +99,7 @@ export function snapshotToItems(payload: SnapshotPayload, listId: string): Item[
     store: raw.s ?? null,
     purchasedAt: raw.d ?? null,
     price: raw.p ?? null,
+    currency: raw.cur ?? null,
     position: index,
     deletedAt: null,
     createdBy: null,
