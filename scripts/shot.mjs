@@ -28,8 +28,9 @@ await page.goto(url, { waitUntil: 'networkidle2' })
 await page.evaluate(() => document.fonts.ready)
 if (click) {
   for (const selector of click.split('|')) {
-    await page.click(selector)
-    await new Promise((resolve) => setTimeout(resolve, 700))
+    await page.waitForSelector(selector, { visible: true, timeout: 8000 })
+    await page.evaluate((sel) => document.querySelector(sel)?.click(), selector)
+    await new Promise((resolve) => setTimeout(resolve, 900))
   }
 }
 await new Promise((resolve) => setTimeout(resolve, 400))

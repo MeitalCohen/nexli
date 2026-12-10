@@ -1,4 +1,4 @@
-import type { ListColor } from './types'
+import type { Item, ListColor } from './types'
 
 export function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(' ')
@@ -159,4 +159,19 @@ export function deletedDaysLeft(deletedAt: string | null): number {
 export function isPurgeable(deletedAt: string | null): boolean {
   if (!deletedAt) return false
   return Date.now() - new Date(deletedAt).getTime() > RETENTION_DAYS * 86_400_000
+}
+
+/** Open items keep their manual order; bought ones always sink to the end. */
+export function orderItems(items: Item[]): Item[] {
+  return [...items].sort(
+    (a, b) =>
+      Number(a.checked) - Number(b.checked) ||
+      a.position - b.position ||
+      a.createdAt.localeCompare(b.createdAt),
+  )
+}
+
+/** Rewrite positions to match the visual order, so every client agrees. */
+export function withPositions(items: Item[]): Item[] {
+  return items.map((item, index) => (item.position === index ? item : { ...item, position: index }))
 }

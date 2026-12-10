@@ -127,10 +127,39 @@ try {
     nodes.findIndex((n) => n.getAttribute('aria-checked') === 'false'),
   )
   const boxes = await page.$$('li [role="checkbox"]')
+  const tickedTitle = await boxes[firstUnchecked].evaluate(
+    (el) => el.closest('li')?.querySelector('p')?.textContent?.trim() ?? '',
+  )
   await boxes[firstUnchecked].click()
-  await wait(500)
-  const checkedNow = await boxes[firstUnchecked].evaluate((el) => el.getAttribute('aria-checked'))
-  check('ticking an item updates it', checkedNow === 'true')
+  await wait(600)
+  // The row moves to the Bought group, so look it up again by title.
+  const checkedNow = await page.$$eval(
+    'li',
+    (els, title) => {
+      const row = els.find((el) => el.querySelector('p')?.textContent?.trim() === title)
+      return row?.querySelector('[role="checkbox"]')?.getAttribute('aria-checked') ?? null
+    },
+    tickedTitle,
+  )
+  check('ticking an item updates it', checkedNow === 'true', tickedTitle)
+
+  const layout = await page.$$eval('li', (els) =>
+    els.map((el) => ({
+      title: el.querySelector('p')?.textContent?.trim() ?? '',
+      checked: el.querySelector('[role="checkbox"]')?.getAttribute('aria-checked') === 'true',
+    })),
+  )
+  const lastOpen = layout.map((row) => row.checked).lastIndexOf(false)
+  const firstBought = layout.findIndex((row) => row.checked)
+  check(
+    'bought items sink to the end of the list',
+    firstBought === -1 || firstBought > lastOpen,
+    `${firstBought} checked, last open at ${lastOpen}`,
+  )
+  const hasBoughtHeading = await page.evaluate(() =>
+    [...document.querySelectorAll('span')].some((el) => el.textContent?.trim() === 'Bought'),
+  )
+  check('the bought group has its own heading', hasBoughtHeading)
 
   // ------------------------------------------------------------- item dialog
   await clickByText('li [role="button"]', 'Catan')
@@ -247,13 +276,11 @@ try {
 
   // ------------------------------------------------------- all bought → archive
   await openList('Birthday for Noa')
-  const openBoxes = await page.$$('li [role="checkbox"]')
-  for (const box of openBoxes) {
-    const state = await box.evaluate((el) => el.getAttribute('aria-checked'))
-    if (state === 'false') {
-      await box.click()
-      await wait(220)
-    }
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const box = await page.$('li [role="checkbox"][aria-checked="false"]')
+    if (!box) break
+    await box.click()
+    await wait(260)
   }
   await page.waitForSelector('[role="dialog"]')
   const promptTitle = await text('[role="dialog"] h2')

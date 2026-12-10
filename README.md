@@ -11,7 +11,8 @@ account.
 
 - **Several lists at once** — name, subject, emoji, colour and currency per list.
 - **Items with detail** — photo, note, and a bought tick. Ticking an item reveals
-  *where*, *when* and *how much* (price is optional).
+  *where*, *when* and *how much* (price is optional), and moves it to the **Bought**
+  group at the bottom of the list.
 - **Rearrange anything** — drag the handle, or use the keyboard (space, arrows).
 - **Nothing disappears by accident** — deleting an item moves it to the list's **Deleted**
   section, crossed out at the end of the list, for 30 days. Restore it, or remove it for good.

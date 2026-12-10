@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowUpRight, Eye, Loader2, Lock, Plus, Share2 } from 'lucide-react'
 import type { Item, Scope } from '../lib/types'
-import { formatPrice } from '../lib/utils'
+import { formatPrice, orderItems, withPositions } from '../lib/utils'
 import { useApp } from '../state/AppContext'
 import { useListData } from '../hooks/useListData'
 import { ItemsList } from '../components/ItemsList'
@@ -22,11 +22,13 @@ export function SharePage({ token }: { token: string }) {
   const inputRef = useRef<HTMLInputElement>(null)
 
   const canEdit = list?.role === 'editor'
-  const activeItems = items.filter((item) => !item.deletedAt)
+  const activeItems = useMemo(() => orderItems(items.filter((item) => !item.deletedAt)), [items])
+  const toBuy = activeItems.filter((item) => !item.checked)
+  const bought = activeItems.filter((item) => item.checked)
   const deletedItems = items
     .filter((item) => item.deletedAt)
     .sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? ''))
-  const checked = activeItems.filter((item) => item.checked).length
+  const checked = bought.length
   const spent = activeItems.reduce((sum, item) => (item.checked && item.price !== null ? sum + item.price : sum), 0)
 
   async function addFromInput(event: FormEvent) {
@@ -51,17 +53,31 @@ export function SharePage({ token }: { token: string }) {
   function toggle(item: Item) {
     if (!canEdit) return
     const next = !item.checked
-    setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, checked: next } : entry)))
+    const previous = items
+    const updated = items.map((entry) => (entry.id === item.id ? { ...entry, checked: next } : entry))
+    const ordered = withPositions(orderItems(updated.filter((entry) => !entry.deletedAt)))
+    setItems([...ordered, ...updated.filter((entry) => entry.deletedAt)])
     markBusy(true)
-    backend
-      .updateItem(scope, item.id, { checked: next })
-      .catch(() => notify('That change did not save.', 'error'))
+    Promise.all([
+      backend.updateItem(scope, item.id, { checked: next }),
+      backend.reorderItems(scope, ordered.map((entry) => entry.id)),
+    ])
+      .catch(() => {
+        setItems(previous)
+        notify('That change did not save.', 'error')
+      })
       .finally(() => markBusy(false))
   }
 
-  function reorder(orderedIds: string[]) {
+  function reorderSection(section: 'buy' | 'bought', ids: string[]) {
+    const orderedIds = [
+      ...(section === 'buy' ? ids : toBuy.map((item) => item.id)),
+      ...(section === 'bought' ? ids : bought.map((item) => item.id)),
+    ]
     const byId = new Map(items.map((item) => [item.id, item]))
-    setItems(orderedIds.map((id, index) => ({ ...(byId.get(id) as Item), position: index })))
+    const next = orderedIds.map((id, index) => ({ ...(byId.get(id) as Item), position: index }))
+    const deleted = items.filter((item) => item.deletedAt)
+    setItems([...next, ...deleted])
     markBusy(true)
     backend
       .reorderItems(scope, orderedIds)
@@ -78,7 +94,12 @@ export function SharePage({ token }: { token: string }) {
         setItems((current) => [...current, created])
       } else if (dialog.item) {
         await backend.updateItem(scope, dialog.item.id, draft)
-        setItems((current) => current.map((entry) => (entry.id === dialog.item?.id ? { ...entry, ...draft } : entry)))
+        const updated = items.map((entry) =>
+          entry.id === dialog.item?.id ? { ...entry, ...draft } : entry,
+        )
+        const ordered = withPositions(orderItems(updated.filter((entry) => !entry.deletedAt)))
+        setItems([...ordered, ...updated.filter((entry) => entry.deletedAt)])
+        void backend.reorderItems(scope, ordered.map((entry) => entry.id))
       }
     } finally {
       markBusy(false)
@@ -217,14 +238,35 @@ export function SharePage({ token }: { token: string }) {
       </div>
 
       {activeItems.length ? (
-        <ItemsList
-          items={activeItems}
-          list={list}
-          canEdit={canEdit}
-          onToggle={toggle}
-          onOpen={(item) => setDialog({ mode: 'edit', item })}
-          onReorder={reorder}
-        />
+        <>
+          {toBuy.length ? (
+            <ItemsList
+              items={toBuy}
+              list={list}
+              canEdit={canEdit}
+              onToggle={toggle}
+              onOpen={(item) => setDialog({ mode: 'edit', item })}
+              onReorder={(ids) => reorderSection('buy', ids)}
+            />
+          ) : null}
+          {bought.length ? (
+            <>
+              <div className="mt-5 mb-2 flex items-center gap-2.5 px-1">
+                <span className="text-[10.5px] font-semibold tracking-[0.14em] text-muted uppercase">Bought</span>
+                <span className="h-px flex-1 bg-line" />
+                <span className="text-[11px] tabular-nums text-muted">{bought.length}</span>
+              </div>
+              <ItemsList
+                items={bought}
+                list={list}
+                canEdit={canEdit}
+                onToggle={toggle}
+                onOpen={(item) => setDialog({ mode: 'edit', item })}
+                onReorder={(ids) => reorderSection('bought', ids)}
+              />
+            </>
+          ) : null}
+        </>
       ) : (
         <div className="rounded-3xl border border-dashed border-line-strong/70 bg-card/40 px-6 py-14 text-center">
           <span className="text-[30px]">{list.emoji}</span>
