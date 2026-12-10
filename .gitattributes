@@ -1,0 +1,21 @@
+# Normalise line endings so the repo behaves the same on macOS, Linux and Windows.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Shell scripts must stay executable.
+*.sh text eol=lf
+*.mjs text eol=lf
+
+# Images and binary assets.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.svg text
+*.zip binary
+*.woff2 binary

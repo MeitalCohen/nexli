@@ -1,0 +1,61 @@
+---
+name: Bug report
+description: Something in Nexli is broken or behaves unexpectedly
+title: '[bug] '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. If this is a security problem, please use the private
+        process in SECURITY.md instead of opening a public issue.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where is it?
+      options:
+        - Lists and items
+        - Buying details and prices
+        - Search, sort or dragging
+        - Deleted items or archive
+        - Sharing and permissions
+        - Sign-in and accounts
+        - Deployment (Netlify/Docker/Supabase)
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The footer or `/version.json` shows it (for example v1.0.0 · 22353f0).
+      placeholder: v1.0.0
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen?
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Cloud (signed in with Supabase)
+        - Demo (no account, saved in this browser)
+        - Not sure
+  - type: textarea
+    id: context
+    attributes:
+      label: Browser, device, screenshots
+      description: Console errors and screenshots help a lot.

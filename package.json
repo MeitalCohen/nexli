@@ -1,18 +1,41 @@
 {
   "name": "nexli",
-  "version": "0.1.0",
-  "description": "",
-  "main": "index.js",
+  "version": "1.0.0",
+  "description": "Shopping lists for the things you actually collect — photos, buying details, sharing and a calm place for every list.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://nexli-lists.netlify.app/",
+  "keywords": [
+    "shopping-lists",
+    "react",
+    "typescript",
+    "supabase",
+    "vite",
+    "tailwindcss",
+    "docker"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview --port 4173",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:ui": "node scripts/ui-check.mjs",
+    "test:sql": "./scripts/check-sql.sh",
+    "test:sql:docker": "./scripts/docker-sql-check.sh",
+    "test:docker": "./scripts/docker-smoke.sh",
+    "verify": "npm run version:check && npm run typecheck && npm test && npm run build",
+    "version:check": "node scripts/check-version.mjs",
+    "release": "node scripts/release.mjs",
+    "docker:build": "docker compose build web",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "module",
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/modifiers": "^9.0.0",
@@ -25,16 +48,15 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^31.1.0",
     "puppeteer-core": "^26.1.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.4.2"
-  },
-  "private": true,
-  "engines": {
-    "node": ">=20.19"
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
   }
 }

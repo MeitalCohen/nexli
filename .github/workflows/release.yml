@@ -1,0 +1,59 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to release (for example v1.0.0)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish the release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Resolve the tag
+        id: tag
+        run: |
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - run: npm ci
+      - name: Check the version matches the tag
+        run: npm run version:check -- --tag "${{ steps.tag.outputs.tag }}"
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+        env:
+          APP_COMMIT: ${{ github.sha }}
+
+      - name: Package the static site
+        run: |
+          cd dist
+          zip -qr ../nexli-dist.zip .
+
+      - name: Extract the changelog section
+        run: node scripts/changelog-section.mjs "${{ steps.tag.outputs.tag }}" > .release-notes.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: Nexli ${{ steps.tag.outputs.tag }}
+          body_path: .release-notes.md
+          files: nexli-dist.zip
+          generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

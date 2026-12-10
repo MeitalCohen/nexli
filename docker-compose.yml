@@ -1,0 +1,90 @@
+# Nexli services. See docs/DOCKER.md.
+#
+#   docker compose up -d --build                 # production-style nginx on :8080
+#   docker compose --profile dev up              # Vite dev server on :5180
+#   ./scripts/docker-sql-check.sh                # Postgres + schema access tests
+#
+# VITE_* values are build-time values. Put them in the shell or a .env file before
+# building; the app falls back to demo mode when they are empty.
+
+name: nexli
+
+services:
+  web:
+    build:
+      context: .
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:-}
+        APP_COMMIT: ${APP_COMMIT:-local}
+    image: nexli:${NEXLI_VERSION:-dev}
+    container_name: nexli-web
+    ports:
+      - "${NEXLI_PORT:-8080}:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  # Hot-reloading development server. Source is bind-mounted; node_modules lives in a
+  # named volume so the container never writes into your working tree.
+  dev:
+    profiles: ["dev"]
+    image: node:22-alpine
+    container_name: nexli-dev
+    working_dir: /app
+    command: sh -c "npm ci --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 5180"
+    ports:
+      - "5180:5180"
+    volumes:
+      - .:/app
+      - nexli-node-modules:/app/node_modules
+    environment:
+      VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+      VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:-}
+    stdin_open: true
+    tty: true
+
+  # Throwaway database for the SQL access tests.
+  db:
+    profiles: ["test"]
+    image: postgres:16-alpine
+    container_name: nexli-test-db
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    ports:
+      - "${POSTGRES_TEST_PORT:-55432}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Applies the Supabase shim, the schema and scripts/check-sql.sql, then exits with
+  # their status. `depends_on` waits for db to be healthy.
+  sql-test:
+    profiles: ["test"]
+    image: postgres:16-alpine
+    container_name: nexli-sql-test
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+      PGOPTIONS: -c client_min_messages=warning
+    volumes:
+      - ./scripts:/sql/scripts:ro
+      - ./supabase:/sql/supabase:ro
+    entrypoint: ["/bin/sh", "/sql/scripts/run-sql-check.sh"]
+
+volumes:
+  nexli-node-modules:

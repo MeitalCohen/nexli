@@ -1,0 +1,40 @@
+---
+name: Feature request
+description: Suggest something Nexli should do
+title: '[idea] '
+labels: ['enhancement']
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the situation rather than only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have considered
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Which mode does it apply to?
+      options:
+        - Both demo and cloud
+        - Cloud (accounts and sharing)
+        - Demo (no backend)
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Checks
+      options:
+        - label: This stays within free tiers and needs no server of its own.
+          required: false
+        - label: I have read the roadmap/notes in the README.
+          required: false

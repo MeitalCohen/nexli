@@ -8,8 +8,14 @@ import puppeteer from 'puppeteer-core'
 
 const [, , url, out, theme = 'light', width = '1440', height = '1000', full = 'true', click = ''] = process.argv
 
+function defaultChrome() {
+  if (process.platform === 'darwin') return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  if (process.platform === 'win32') return 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+  return '/usr/bin/google-chrome'
+}
+
 const browser = await puppeteer.launch({
-  executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: process.env.CHROME_PATH ?? defaultChrome(),
   headless: true,
   userDataDir: path.join(os.tmpdir(), 'nexli-chrome-profile'),
   args: ['--no-sandbox', '--disable-breakpad', '--disable-crash-reporter', '--hide-scrollbars'],

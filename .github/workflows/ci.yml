@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Version, typecheck, unit tests, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run version:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+        env:
+          APP_COMMIT: ${{ github.sha }}
+
+      - name: Verify the build stamp
+        run: |
+          test -f dist/version.json
+          node -e "const v=require('./dist/version.json'); const p=require('./package.json'); if (v.version!==p.version) { console.error('version.json does not match package.json'); process.exit(1) }"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexli-dist
+          path: dist
+          retention-days: 14
+
+  sql:
+    name: SQL access tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/check-sql.sh
+
+  docker:
+    name: Docker image smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build and test the image
+        run: ./scripts/docker-smoke.sh
+        env:
+          APP_COMMIT: ${{ github.sha }}
+
+  ui:
+    name: Browser walkthrough
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Serve the production build
+        run: |
+          npm run preview -- --host 127.0.0.1 > /tmp/preview.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173 >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          echo "Preview server did not start" >&2
+          cat /tmp/preview.log >&2
+          exit 1
+
+      - uses: browser-actions/setup-chrome@v1
+        id: chrome
+
+      - name: Run the walkthrough
+        run: npm run test:ui
+        env:
+          BASE_URL: http://127.0.0.1:4173
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screenshots
+          path: .shots
+          if-no-files-found: ignore
+          retention-days: 14

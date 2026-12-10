@@ -1,15 +1,35 @@
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import puppeteer from 'puppeteer-core'
 
-const BASE = process.argv[2] ?? 'http://localhost:5180'
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const SHOTS = path.resolve('.shots')
+const BASE = process.env.BASE_URL ?? process.argv[2] ?? 'http://localhost:5180'
+const EXPECTED_VERSION = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+).version
+
+function defaultChrome() {
+  if (process.platform === 'darwin') return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  if (process.platform === 'win32') return 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+  return '/usr/bin/google-chrome'
+}
+
+const CHROME = process.env.CHROME_PATH ?? process.env.PUPPETEER_EXECUTABLE_PATH ?? defaultChrome()
+const SHOTS = path.resolve(process.env.SHOTS_DIR ?? '.shots')
 const PROFILE = path.join(os.tmpdir(), 'nexli-chrome-profile')
+
+try {
+  const response = await fetch(BASE, { redirect: 'follow' })
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+} catch (error) {
+  console.error(`No app at ${BASE} (${String(error)}).`)
+  console.error('Start it with `npm run dev` or `npm run preview`, or pass BASE_URL=<url>.')
+  process.exit(1)
+}
 
 rmSync(PROFILE, { recursive: true, force: true })
 mkdirSync(SHOTS, { recursive: true })
+
 
 const results = []
 function check(name, ok, detail = '') {
@@ -74,6 +94,11 @@ try {
   const cards = await page.$$eval('article h3', (nodes) => nodes.map((n) => n.textContent?.trim()))
   check('home lists the seeded lists', cards.length === 3, cards.join(' | '))
   check('home shows progress copy', (await page.content()).includes('bought · 6 total'))
+  check(
+    'the footer shows the app version',
+    (await bodyText()).includes(`v${EXPECTED_VERSION}`),
+    `v${EXPECTED_VERSION}`,
+  )
 
   // ------------------------------------------------------- search the lists
   await page.type('input[aria-label="Search lists"]', 'groc')
@@ -270,7 +295,11 @@ try {
   )
   await nextBox.click()
   await page.waitForSelector('[role="dialog"]')
+  // The modal focuses its first field after a short delay; let that settle before typing.
+  await wait(350)
+  await page.click('#purchase-store')
   await page.type('#purchase-store', 'eBay')
+  await page.click('#purchase-price')
   await page.type('#purchase-price', '12')
   await clickByText('button', 'Save details', '[role="dialog"]')
   await wait(700)
@@ -383,7 +412,54 @@ try {
   check('share dialog opens', shareHeading.includes('Share'), shareHeading)
   const snapshotUrl = await page.$eval('[data-share-url]', (el) => el.getAttribute('data-share-url') ?? '')
   check('a snapshot link is generated', snapshotUrl.includes('#/p/'), `${snapshotUrl.length} chars`)
+
+  // ----------------------------------------------- people and permissions
+  const shareText = () => text('[role="dialog"]')
+  const firstShareText = await shareText()
+  check(
+    'the share dialog names the owner',
+    firstShareText.includes('People with access') &&
+      firstShareText.includes('You · owner') &&
+      firstShareText.includes('Only you have access so far'),
+    firstShareText.slice(0, 120),
+  )
+
+  await page.type('input[aria-label="Invite email address"]', 'meital@example.com')
+  await clickByText('button', 'Invite', '[role="dialog"]')
+  await wait(600)
+  const invited = await shareText()
+  check('the owner can invite someone to the list', invited.includes('meital@example.com'), invited.slice(0, 160))
+  check(
+    'an invited person starts as a viewer',
+    (await page.$eval('select[aria-label="Access for meital@example.com"]', (el) => el.value)) === 'viewer',
+  )
+
+  await page.select('select[aria-label="Access for meital@example.com"]', 'editor')
+  await wait(500)
+  check(
+    'the owner can change what a person can do',
+    (await page.$eval('select[aria-label="Access for meital@example.com"]', (el) => el.value)) === 'editor',
+  )
   await page.screenshot({ path: path.join(SHOTS, 'share-dialog.png') })
+
+  // The permission survives closing the dialog and reloading the app.
+  await page.keyboard.press('Escape')
+  await wait(300)
+  await page.reload({ waitUntil: 'networkidle2' })
+  await settle()
+  await clickByText('button', 'Share')
+  await page.waitForSelector('[role="dialog"]')
+  await wait(500)
+  const persisted = await page.$eval('select[aria-label="Access for meital@example.com"]', (el) => el.value)
+  check('permissions are saved', persisted === 'editor', persisted)
+
+  await page.click('button[aria-label="Remove meital@example.com"]')
+  await wait(500)
+  const afterRemove = await shareText()
+  check(
+    'the owner can remove someone',
+    !afterRemove.includes('meital@example.com') && afterRemove.includes('Only you have access so far'),
+  )
   await page.keyboard.press('Escape')
   await wait(300)
 
@@ -400,6 +476,11 @@ try {
   await page.click('button[aria-label="Account menu"]')
   await clickByText('button', 'Your name')
   await page.waitForSelector('#profile-name')
+  check(
+    'the profile dialog shows the build version',
+    (await text('[role="dialog"]')).includes(`v${EXPECTED_VERSION}`),
+    `v${EXPECTED_VERSION}`,
+  )
   await page.click('#profile-name')
   await page.keyboard.press('End')
   for (let i = 0; i < 40; i++) await page.keyboard.press('Backspace')
@@ -550,6 +631,62 @@ try {
   const themeAfterToggle = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
   check('the theme toggle switches themes', themeAfterToggle === 'light', String(themeAfterToggle))
 
+  // ----------------------------------------- a shared list is not yours to delete
+  // Demo mode has no second account, so plant a list owned by somebody else.
+  await page.evaluate(() => {
+    const key = 'nexli.local.v1'
+    const db = JSON.parse(localStorage.getItem(key) ?? '{"lists":[],"items":[]}')
+    db.lists.unshift({
+      id: 'shared-demo-list',
+      title: 'Shared by Meital',
+      subject: 'From a friend',
+      emoji: '🎁',
+      color: 'amber',
+      currency: 'USD',
+      ownerId: 'demo-meital',
+      ownerName: 'Meital Cohen',
+      role: 'editor',
+      archivedAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+    localStorage.setItem(key, JSON.stringify(db))
+  })
+  await page.goto(`${BASE}/#/`, { waitUntil: 'networkidle2' })
+  await settle()
+  const sharedCards = () => page.$$eval('article h3', (els) => els.map((el) => el.textContent?.trim() ?? ''))
+  check('a list shared with you appears in your lists', (await sharedCards()).includes('Shared by Meital'))
+
+  await page.click('button[aria-label="Actions for Shared by Meital"]')
+  await clickByText('button[role="menuitem"]', 'Remove from my lists')
+  await page.waitForSelector('[role="dialog"]')
+  await settle()
+  const leaveText = await text('[role="dialog"]')
+  check(
+    'removing a shared list asks first and says the list stays',
+    leaveText.includes('Meital Cohen') &&
+      leaveText.includes('only they can delete it') &&
+      leaveText.includes('Keep it'),
+    leaveText.slice(0, 160),
+  )
+  await page.screenshot({ path: path.join(SHOTS, 'leave-shared-list.png') })
+
+  await clickByText('button', 'Keep it', '[role="dialog"]')
+  await wait(500)
+  check('cancelling keeps the shared list', (await sharedCards()).includes('Shared by Meital'))
+
+  await page.click('button[aria-label="Actions for Shared by Meital"]')
+  await clickByText('button[role="menuitem"]', 'Remove from my lists')
+  await page.waitForSelector('[role="dialog"]')
+  await clickByText('button', 'Remove from my lists', '[role="dialog"]')
+  await wait(900)
+  const afterLeave = await sharedCards()
+  check(
+    'leaving removes only the shared list',
+    !afterLeave.includes('Shared by Meital') && afterLeave.includes('Board games'),
+    afterLeave.join(', '),
+  )
+
   // ------------------------------------------------------------------ mobile
   const mobile = await browser.newPage()
   await mobile.setViewport({ width: 390, height: 844, deviceScaleFactor: 3 })
@@ -562,6 +699,21 @@ try {
   await mobile.screenshot({ path: path.join(SHOTS, 'mobile-list.png') })
 
   check('no console errors', errors.length === 0, errors.slice(0, 3).join(' || '))
+
+  // Production and preview builds emit /version.json; the Vite dev server does not.
+  const versionUrl = new URL('version.json', `${BASE}/`).href
+  const versionResponse = await fetch(versionUrl).catch(() => null)
+  const versionType = versionResponse?.headers.get('content-type') ?? ''
+  if (versionResponse?.ok && versionType.includes('application/json')) {
+    const build = await versionResponse.json()
+    check(
+      'the build reports its version',
+      build.version === EXPECTED_VERSION,
+      `${build.version} (${build.commit ?? 'no commit'})`,
+    )
+  } else {
+    console.log(`SKIP  the build reports its version — ${versionUrl} is only served by a build`)
+  }
 } catch (error) {
   check('script completed', false, String(error))
 } finally {

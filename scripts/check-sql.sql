@@ -399,5 +399,156 @@ select public.expect(
   'the same name is allowed on another list'
 );
 
+-- --------------------------------------------------------------------------
+-- The creator decides who is on the list, and what each person can do
+-- --------------------------------------------------------------------------
 reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
+
+select public.expect(
+  (select count(*) from public.list_members where list_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') = 1,
+  'the owner can see who has access'
+);
+
+select public.expect_fail(
+  format(
+    'insert into public.list_members (list_id, email, role) values (%L, %L, %L)',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'OWNER@Test.dev', 'viewer'
+  ),
+  'the owner cannot be invited as a member of their own list'
+);
+
+-- Email is the key, so it is stored the way a token reports it.
+insert into public.list_members (list_id, email, role)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'MiXeD@Test.dev', 'viewer');
+select public.expect(
+  (select count(*) from public.list_members
+    where list_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and email = 'mixed@test.dev') = 1,
+  'invited emails are stored lowercase'
+);
+
+update public.list_members set role = 'editor' where email = 'mixed@test.dev';
+select public.expect(
+  (select role from public.list_members where email = 'mixed@test.dev') = 'editor',
+  'the owner can promote a member'
+);
+update public.list_members set role = 'viewer' where email = 'mixed@test.dev';
+select public.expect(
+  (select role from public.list_members where email = 'mixed@test.dev') = 'viewer',
+  'the owner can demote a member'
+);
+
+delete from public.list_members where email = 'mixed@test.dev';
+select public.expect(
+  (select count(*) from public.list_members
+    where list_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and email = 'mixed@test.dev') = 0,
+  'the owner can remove someone'
+);
+
+-- An editor has the list, but not control over who else has it.
+set request.jwt.claim.sub = '22222222-2222-4222-8222-222222222222';
+set request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","email":"friend@test.dev","role":"authenticated","user_metadata":{"name":"Meital Cohen"}}';
+
+select public.expect(
+  (select count(*) from public.list_members where list_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') >= 1,
+  'a member can see who else has access'
+);
+select public.expect_fail(
+  format(
+    'insert into public.list_members (list_id, email, role) values (%L, %L, %L)',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'stranger@test.dev', 'viewer'
+  ),
+  'an editor cannot invite people'
+);
+update public.list_members set role = 'viewer' where email = 'friend@test.dev';
+select public.expect(
+  (select role from public.list_members where email = 'friend@test.dev') = 'editor',
+  'an editor cannot change permissions'
+);
+delete from public.list_members where email = 'friend@test.dev';
+select public.expect(
+  (select count(*) from public.list_members where email = 'friend@test.dev') = 1,
+  'an editor cannot remove people'
+);
+
+-- Removing someone cuts their access immediately.
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
+delete from public.list_members where email = 'friend@test.dev';
+
+set request.jwt.claim.sub = '22222222-2222-4222-8222-222222222222';
+set request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","email":"friend@test.dev","role":"authenticated","user_metadata":{"name":"Meital Cohen"}}';
+select public.expect(
+  (select count(*) from public.lists) = 0,
+  'removing someone revokes their access immediately'
+);
+
+reset role;
+-- --------------------------------------------------------------------------
+-- A shared list stays with its owner: members can leave, never delete it
+-- --------------------------------------------------------------------------
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
+
+insert into public.lists (id, owner_id, title)
+values ('ffffffff-ffff-4fff-8fff-ffffffffffff', '11111111-1111-4111-8111-111111111111', 'Library');
+insert into public.items (id, list_id, title, position)
+values ('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-ffffffffffff', 'Dune', 0);
+insert into public.list_members (list_id, email, role)
+values ('ffffffff-ffff-4fff-8fff-ffffffffffff', 'friend@test.dev', 'editor');
+
+set request.jwt.claim.sub = '22222222-2222-4222-8222-222222222222';
+set request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","email":"friend@test.dev","role":"authenticated","user_metadata":{"name":"Meital Cohen"}}';
+
+select public.expect((select count(*) from public.lists) = 1, 'the invited person sees the shared list');
+
+-- The delete policy is owner-only, so asking to delete it removes nothing.
+delete from public.lists where id = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+select public.expect(
+  (select count(*) from public.lists where id = 'ffffffff-ffff-4fff-8fff-ffffffffffff') = 1,
+  'a member cannot delete the shared list'
+);
+select public.expect(
+  (select count(*) from public.items where list_id = 'ffffffff-ffff-4fff-8fff-ffffffffffff') = 1,
+  'the items survive a member''s delete attempt'
+);
+
+-- Leaving is the member's own way out: it only drops their membership.
+select public.leave_list('ffffffff-ffff-4fff-8fff-ffffffffffff');
+select public.expect((select count(*) from public.lists) = 0, 'leaving ends the member''s access');
+select public.expect((select count(*) from public.items) = 0, 'leaving hides the items too');
+
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
+
+select public.expect(
+  (select count(*) from public.lists where id = 'ffffffff-ffff-4fff-8fff-ffffffffffff') = 1,
+  'the owner still has the list after a member leaves'
+);
+select public.expect(
+  (select count(*) from public.items where list_id = 'ffffffff-ffff-4fff-8fff-ffffffffffff') = 1,
+  'the items stay after a member leaves'
+);
+select public.expect(
+  (select count(*) from public.list_members where list_id = 'ffffffff-ffff-4fff-8fff-ffffffffffff') = 0,
+  'only the leaving member''s row was removed'
+);
+
+-- The owner cannot "leave" their own list — they delete it instead.
+select public.expect_fail(
+  format('select public.leave_list(%L)', 'ffffffff-ffff-4fff-8fff-ffffffffffff'),
+  'an owner cannot leave their own list'
+);
+
+-- Leaving twice is harmless: the second call simply finds nothing.
+set request.jwt.claim.sub = '22222222-2222-4222-8222-222222222222';
+set request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","email":"friend@test.dev","role":"authenticated","user_metadata":{"name":"Meital Cohen"}}';
+select public.leave_list('ffffffff-ffff-4fff-8fff-ffffffffffff');
+select public.expect((select count(*) from public.lists) = 0, 'leaving twice changes nothing');
 \echo 'SQL checks passed'

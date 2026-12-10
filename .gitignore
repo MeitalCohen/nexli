@@ -1,12 +1,35 @@
-node_modules
-dist
-.npm-cache
+# Dependencies
+node_modules/
+
+# Build output (rebuilt by the host)
+dist/
+
+# Local environment — never commit real Supabase values
 .env
 .env.local
-.DS_Store
+.env.*.local
+
+# Tool caches
+.npm-cache/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Test artifacts
+.shots/
+.chrome-profile/
+.chrome-profile-test/
+.chrome-crash/
+
+# Logs
 *.log
-.shots
-.chrome-profile
-.chrome-profile-test
-.chrome-crash
-.dev-server.log
+
+# Local bundles
+nexli-site.zip
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker buildx state when DOCKER_CONFIG points here
+.docker-cache/
