@@ -10,6 +10,8 @@ account.
 ## What it does
 
 - **Several lists at once** — name, subject, emoji, colour and currency per list.
+- **Arrange them your way** — drag the handle on any card to move a list where you want it.
+  The order is personal: rearranging your page never changes someone else's.
 - **Items with detail** — photo, note, and a bought tick. Ticking an item reveals
   *where*, *when* and *how much* (price is optional), and moves it to the **Bought**
   group at the bottom of the list.
@@ -103,6 +105,8 @@ Both modes use the same UI. The backend is chosen at startup by
   changes.
 - `owner_name` on lists and `created_by` / `created_by_name` on items, stamped by triggers
   from the caller's token, so authorship cannot be spoofed.
+- `list_order` (one row per user and list) for each person's own arrangement, protected by
+  row-level security.
 - `purge_deleted_items()`, scheduled nightly with `pg_cron` where it is available, which
   removes items 30 days after they were deleted.
 
@@ -123,6 +127,14 @@ Lists carry their own little history:
 Under the hood the database stamps the author from the signed-in token with a trigger, so a
 client cannot claim to be someone else. Lists created before this feature get their owner
 name backfilled from their account; older items stay unattributed.
+
+## Arranging your lists
+
+Grab the dotted handle on a list card and drag it anywhere in the grid. The arrangement is
+saved **per person** — in demo mode in this browser, in cloud mode in the `list_order` table
+keyed by your user — so a collaborator can have a completely different order. New lists
+appear at the top until you place them. Dragging is disabled while you are searching, so you
+never reorder a filtered view by accident.
 
 ## Tidying up: Deleted and Archive
 

@@ -1,4 +1,5 @@
 import { ArrowUpRight, MoreHorizontal, PencilLine, Trash2 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import type { ListSummary } from '../lib/types'
 import { colorTheme } from '../lib/utils'
 import { useTheme } from '../state/ThemeContext'
@@ -7,9 +8,11 @@ import { EmojiTile, Menu, ProgressBar } from './ui'
 export function ListCard({
   list,
   onDelete,
+  dragHandle,
 }: {
   list: ListSummary
   onDelete?: (list: ListSummary) => void
+  dragHandle?: ReactNode
 }) {
   const { resolved } = useTheme()
   const theme = colorTheme(list.color, resolved === 'dark')
@@ -22,8 +25,10 @@ export function ListCard({
       <div className="pointer-events-none relative z-10 flex h-full flex-col">
         <div className="flex items-start justify-between">
           <EmojiTile emoji={list.emoji} color={list.color} size={48} />
-          {onDelete ? (
-            <div className="pointer-events-auto -mt-1 -mr-1.5">
+          {onDelete || dragHandle ? (
+            <div className="pointer-events-auto -mt-1 -mr-1.5 flex items-center gap-0.5">
+              {dragHandle}
+              {onDelete ? (
               <Menu
                 trigger={
                   <button type="button" className="btn btn-ghost btn-icon" aria-label={`Actions for ${list.title}`}>
@@ -46,6 +51,7 @@ export function ListCard({
                   },
                 ]}
               />
+              ) : null}
             </div>
           ) : null}
         </div>

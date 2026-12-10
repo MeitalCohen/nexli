@@ -35,6 +35,7 @@ interface AppContextValue {
   lists: ListSummary[]
   listsLoading: boolean
   refreshLists: () => Promise<void>
+  reorderLists: (orderedIds: string[]) => void
   notify: (message: string, tone?: Tone) => void
 }
 
@@ -101,6 +102,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void refreshLists()
   }, [authReady, refreshLists])
 
+  const reorderLists = useCallback(
+    (orderedIds: string[]) => {
+      setLists((current) => {
+        const byId = new Map(current.map((list) => [list.id, list]))
+        const ordered = orderedIds
+          .map((id) => byId.get(id))
+          .filter((list): list is ListSummary => Boolean(list))
+        const rest = current.filter((list) => !orderedIds.includes(list.id))
+        return [...ordered, ...rest]
+      })
+      void backend.setListOrder(orderedIds).catch((err) => {
+        notify(err instanceof Error ? err.message : 'Could not save the new order.', 'error')
+      })
+    },
+    [backend, notify],
+  )
+
   useEffect(() => {
     if (!user) return
     const timer = window.setInterval(() => {
@@ -148,9 +166,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       lists,
       listsLoading,
       refreshLists,
+      reorderLists,
       notify,
     }),
-    [authReady, backend, lists, listsLoading, notify, refreshLists, user],
+    [authReady, backend, lists, listsLoading, notify, refreshLists, reorderLists, user],
   )
 
   return (

@@ -119,6 +119,46 @@ select public.expect(
 );
 
 -- --------------------------------------------------------------------------
+-- Each user arranges their own lists, without affecting anyone else
+-- --------------------------------------------------------------------------
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
+
+insert into public.list_order (user_id, list_id, position)
+values ('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 0);
+
+select public.expect(
+  (select count(*) from public.list_order) = 1,
+  'the owner sees their own list order'
+);
+
+set request.jwt.claim.sub = '22222222-2222-4222-8222-222222222222';
+set request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","email":"friend@test.dev","role":"authenticated","user_metadata":{"name":"Meital Cohen"}}';
+
+select public.expect((select count(*) from public.list_order) = 0, 'a member cannot see someone else''s order');
+
+insert into public.list_order (user_id, list_id, position)
+values ('22222222-2222-4222-8222-222222222222', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 4);
+select public.expect(
+  (select position from public.list_order where user_id = '22222222-2222-4222-8222-222222222222') = 4,
+  'each member keeps their own arrangement'
+);
+
+do $$
+begin
+  begin
+    insert into public.list_order (user_id, list_id, position)
+    values ('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 9);
+    raise exception 'FAIL: someone wrote another user''s order';
+  exception when insufficient_privilege then null;
+  end;
+end;
+$$;
+
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
+
+-- --------------------------------------------------------------------------
 -- Public share link, view only
 -- --------------------------------------------------------------------------
 reset role;

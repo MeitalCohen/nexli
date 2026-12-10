@@ -116,6 +116,15 @@ create table if not exists public.list_members (
 );
 create index if not exists list_members_email_idx on public.list_members (lower(email));
 
+-- Each person's own arrangement of the lists they can see.
+create table if not exists public.list_order (
+  user_id  uuid not null references auth.users (id) on delete cascade,
+  list_id  uuid not null references public.lists (id) on delete cascade,
+  position integer not null default 0,
+  primary key (user_id, list_id)
+);
+create index if not exists list_order_user_idx on public.list_order (user_id, position);
+
 create table if not exists public.share_links (
   token      uuid primary key default gen_random_uuid(),
   list_id    uuid not null unique references public.lists (id) on delete cascade,
@@ -221,6 +230,7 @@ alter table public.lists        enable row level security;
 alter table public.items        enable row level security;
 alter table public.list_members enable row level security;
 alter table public.share_links  enable row level security;
+alter table public.list_order   enable row level security;
 
 drop policy if exists lists_select on public.lists;
 create policy lists_select on public.lists
@@ -269,6 +279,10 @@ create policy members_update on public.list_members
 drop policy if exists members_delete on public.list_members;
 create policy members_delete on public.list_members
   for delete to authenticated using (public.owns_list(list_id));
+
+drop policy if exists list_order_own on public.list_order;
+create policy list_order_own on public.list_order
+  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 drop policy if exists share_links_owner on public.share_links;
 create policy share_links_owner on public.share_links

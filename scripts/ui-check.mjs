@@ -75,6 +75,31 @@ try {
   check('home lists the seeded lists', cards.length === 3, cards.join(' | '))
   check('home shows progress copy', (await page.content()).includes('bought · 6 total'))
 
+  // --------------------------------------------------------- reorder the lists
+  const cardsBefore = await page.$$eval('article h3', (els) => els.map((el) => el.textContent?.trim() ?? ''))
+  const listHandles = await page.$$('button[aria-label^="Reorder "]')
+  const fromBox = await listHandles[0].boundingBox()
+  const toBox = await listHandles[2].boundingBox()
+  if (fromBox && toBox) {
+    await page.mouse.move(fromBox.x + fromBox.width / 2, fromBox.y + fromBox.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(fromBox.x + 12, fromBox.y + 12, { steps: 6 })
+    await page.mouse.move(toBox.x + toBox.width / 2, toBox.y + toBox.height / 2 + 30, { steps: 18 })
+    await page.mouse.up()
+    await wait(1000)
+  }
+  const cardsAfter = await page.$$eval('article h3', (els) => els.map((el) => el.textContent?.trim() ?? ''))
+  check(
+    'lists can be dragged into a new order',
+    cardsAfter[0] !== cardsBefore[0] && cardsAfter.length === cardsBefore.length,
+    `${cardsBefore.join(', ')} → ${cardsAfter.join(', ')}`,
+  )
+
+  await page.reload({ waitUntil: 'networkidle2' })
+  await settle()
+  const cardsReloaded = await page.$$eval('article h3', (els) => els.map((el) => el.textContent?.trim() ?? ''))
+  check('the list order is saved', cardsReloaded.join('|') === cardsAfter.join('|'), cardsReloaded.join(', '))
+
   // -------------------------------------------------------------- list page
   await page.click('a[aria-label="Open Board games"]')
   await page.waitForSelector('h1')

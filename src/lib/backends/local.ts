@@ -22,6 +22,7 @@ interface LocalDB {
   lists: ShoppingList[]
   items: Item[]
   profile?: { name: string }
+  listOrder?: string[]
 }
 
 function emptyDB(): LocalDB {
@@ -184,8 +185,17 @@ export const localBackend: Backend = {
 
   async listSummaries(): Promise<ListSummary[]> {
     const db = readDB()
+    const rank = new Map((db.listOrder ?? []).map((id, index) => [id, index]))
     return [...db.lists]
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .sort((a, b) => {
+        const ra = rank.get(a.id)
+        const rb = rank.get(b.id)
+        if (ra !== undefined && rb !== undefined) return ra - rb
+        // Lists that have never been placed (new ones) sit on top.
+        if (ra !== undefined) return 1
+        if (rb !== undefined) return -1
+        return b.updatedAt.localeCompare(a.updatedAt)
+      })
       .map((list) => {
         const items = sortItems(db.items.filter((i) => i.listId === list.id && !i.deletedAt))
         return {
@@ -206,6 +216,14 @@ export const localBackend: Backend = {
       list,
       items: sortItems(db.items.filter((i) => i.listId === list.id && !isPurgeable(i.deletedAt ?? null))),
     }
+  },
+
+  async setListOrder(orderedIds: string[]): Promise<void> {
+    const db = readDB()
+    // Keep any lists that are not on screen (archived ones) after the visible order.
+    const hidden = (db.listOrder ?? []).filter((id) => !orderedIds.includes(id))
+    db.listOrder = [...orderedIds, ...hidden]
+    writeDB(db)
   },
 
   async createList(input: NewListInput): Promise<ShoppingList> {

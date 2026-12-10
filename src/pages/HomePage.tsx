@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Archive, Plus, Search, Sparkles } from 'lucide-react'
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core'
+import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+import { Archive, GripVertical, Plus, Search, Sparkles } from 'lucide-react'
 import type { ListSummary } from '../lib/types'
-import { pluralize } from '../lib/utils'
+import { cn, pluralize } from '../lib/utils'
 import { useApp } from '../state/AppContext'
 import { ListCard } from '../components/ListCard'
 import { ListFormDialog } from '../components/ListFormDialog'
@@ -19,8 +30,67 @@ function CardSkeleton() {
   )
 }
 
+export function SortableListCard({
+  list,
+  onDelete,
+  sortable,
+  index,
+}: {
+  list: ListSummary
+  onDelete?: (list: ListSummary) => void
+  sortable: boolean
+  index: number
+}) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id: list.id,
+    disabled: !sortable,
+  })
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        zIndex: isDragging ? 30 : undefined,
+      }}
+      className={cn('relative', isDragging && 'z-30')}
+    >
+      <div className="animate-rise" style={{ animationDelay: `${Math.min(index, 6) * 45}ms` }}>
+        <ListCard
+          list={list}
+          onDelete={onDelete}
+          dragHandle={
+            sortable ? (
+              <button
+                type="button"
+                ref={setActivatorNodeRef}
+                {...attributes}
+                {...listeners}
+                className={cn(
+                  'flex h-8 w-8 cursor-grab touch-none items-center justify-center rounded-full text-muted/60 transition',
+                  'hover:bg-paper-2 hover:text-ink active:cursor-grabbing',
+                  isDragging && 'bg-paper-2 text-ink',
+                )}
+                aria-label={`Reorder ${list.title}`}
+                title="Drag to arrange"
+              >
+                <GripVertical size={15} />
+              </button>
+            ) : null
+          }
+        />
+      </div>
+    </div>
+  )
+}
+
 export function HomePage() {
-  const { lists, listsLoading, refreshLists, backend, notify, mode } = useApp()
+  const { lists, listsLoading, refreshLists, reorderLists, backend, notify, mode } = useApp()
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
   const [query, setQuery] = useState('')
   const [formOpen, setFormOpen] = useState(false)
   const [deleting, setDeleting] = useState<ListSummary | null>(null)
@@ -41,6 +111,18 @@ export function HomePage() {
       (list) => list.title.toLowerCase().includes(term) || list.subject.toLowerCase().includes(term),
     )
   }, [activeLists, query])
+
+  const isFiltering = query.trim().length > 0
+
+  function handleDragEnd(event: DragEndEvent) {
+    const { active, over } = event
+    if (!over || active.id === over.id) return
+    const ids = visible.map((list) => list.id)
+    const from = ids.indexOf(String(active.id))
+    const to = ids.indexOf(String(over.id))
+    if (from < 0 || to < 0) return
+    reorderLists(arrayMove(ids, from, to))
+  }
 
   const totals = useMemo(
     () => ({
@@ -107,21 +189,36 @@ export function HomePage() {
         </div>
       ) : null}
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {listsLoading && activeLists.length === 0 ? (
-          <>
-            <CardSkeleton />
-            <CardSkeleton />
-            <CardSkeleton />
-          </>
-        ) : (
-          visible.map((list, index) => (
-            <div key={list.id} className="animate-rise" style={{ animationDelay: `${Math.min(index, 6) * 45}ms` }}>
-              <ListCard list={list} onDelete={list.role === 'owner' ? setDeleting : undefined} />
-            </div>
-          ))
-        )}
-      </div>
+      {activeLists.length > 1 && !isFiltering ? (
+        <p className="mt-5 flex items-center gap-1.5 text-[11.5px] text-muted">
+          <GripVertical size={12} className="text-muted/70" />
+          Drag the handle on a card to arrange your lists.
+        </p>
+      ) : null}
+
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+        <SortableContext items={visible.map((list) => list.id)} strategy={rectSortingStrategy}>
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {listsLoading && activeLists.length === 0 ? (
+              <>
+                <CardSkeleton />
+                <CardSkeleton />
+                <CardSkeleton />
+              </>
+            ) : (
+              visible.map((list, index) => (
+                <SortableListCard
+                  key={list.id}
+                  list={list}
+                  index={index}
+                  sortable={!isFiltering && visible.length > 1}
+                  onDelete={list.role === 'owner' ? setDeleting : undefined}
+                />
+              ))
+            )}
+          </div>
+        </SortableContext>
+      </DndContext>
 
       {!listsLoading && activeLists.length === 0 ? (
         <div className="mt-6 overflow-hidden rounded-3xl border border-dashed border-line-strong/80 bg-card/50 px-6 py-16 text-center">

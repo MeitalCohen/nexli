@@ -38,6 +38,8 @@ export interface Backend {
   updateProfileName(name: string): Promise<void>
 
   listSummaries(): Promise<ListSummary[]>
+  /** Persist the signed-in user's own arrangement of their lists. */
+  setListOrder(orderedIds: string[]): Promise<void>
   loadList(scope: Scope): Promise<LoadedList | null>
   createList(input: NewListInput): Promise<ShoppingList>
   updateList(scope: Scope, patch: ListPatch): Promise<void>

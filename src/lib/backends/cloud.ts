@@ -172,19 +172,36 @@ export const cloudBackend: Backend = {
   async listSummaries(): Promise<ListSummary[]> {
     const user = await cloudBackend.currentUser()
     if (!user) return []
-    const [{ data: lists, error: listsError }, { data: members }] = await Promise.all([
+    const [listsResult, membersResult, orderResult] = await Promise.all([
       sb()
         .from('lists')
         .select('*, items(id, checked, image_url, position, deleted_at)')
         .order('updated_at', { ascending: false }),
       sb().from('list_members').select('list_id, role').eq('email', user.email.toLowerCase()),
+      // Missing before the ordering migration: fall back to "recently updated".
+      sb().from('list_order').select('list_id, position'),
     ])
-    if (listsError) fail('Could not load your lists', listsError)
+    if (listsResult.error) fail('Could not load your lists', listsResult.error)
+    const lists = listsResult.data
+    const members = membersResult.data
+    const order = orderResult.error ? [] : (orderResult.data ?? [])
 
     const memberRoles = new Map<string, Role>()
     for (const m of members ?? []) memberRoles.set(m.list_id as string, m.role as Role)
 
-    return ((lists ?? []) as ListRow[]).map((row) => {
+    const rank = new Map<string, number>()
+    for (const row of order) rank.set(row.list_id as string, row.position as number)
+
+    const sorted = [...((lists ?? []) as ListRow[])].sort((a, b) => {
+      const ra = rank.get(a.id)
+      const rb = rank.get(b.id)
+      if (ra !== undefined && rb !== undefined) return ra - rb
+      if (ra !== undefined) return 1
+      if (rb !== undefined) return -1
+      return b.updated_at.localeCompare(a.updated_at)
+    })
+
+    return sorted.map((row) => {
       const role: Role = row.owner_id === user.id ? 'owner' : (memberRoles.get(row.id) ?? 'viewer')
       const items = [...(row.items ?? [])]
         .filter((item) => !item.deleted_at)
@@ -230,6 +247,18 @@ export const cloudBackend: Backend = {
       list: mapList(row, role),
       items: ((items ?? []) as ItemRow[]).map(mapItem).filter((item) => !isPurgeable(item.deletedAt)),
     }
+  },
+
+  async setListOrder(orderedIds: string[]): Promise<void> {
+    const user = await cloudBackend.currentUser()
+    if (!user || orderedIds.length === 0) return
+    const rows = orderedIds.map((listId, position) => ({
+      user_id: user.id,
+      list_id: listId,
+      position,
+    }))
+    const { error } = await sb().from('list_order').upsert(rows, { onConflict: 'user_id,list_id' })
+    if (error) fail('Could not save the list order', error)
   },
 
   async createList(input: NewListInput): Promise<ShoppingList> {
