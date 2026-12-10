@@ -31,6 +31,12 @@ account.
 
 ![Dark theme](docs/dark.png)
 
+Deleted items wait at the end of the list for 30 days, and finished lists move to the archive:
+
+| Deleted section | Archive |
+| --- | --- |
+| ![Deleted items](docs/deleted.png) | ![Archive](docs/archive.png) |
+
 ## Run it locally
 
 ```bash
