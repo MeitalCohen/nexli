@@ -1,11 +1,23 @@
 # Nexli
 
+**v1.0.0** · [**Live site →**](https://nexli-lists.netlify.app/) ·
+[Deploy guide](docs/DEPLOY.md) · [Docker](docs/DOCKER.md) ·
+[SQL reference](docs/SQL.md) · [Versioning](docs/VERSIONING.md)
+
 Shopping lists for the things you actually collect — board games, groceries, birthday
 presents. Each list has a name and a subject, items with photos and notes, a "bought" tick
 with store / date / price, drag-to-reorder, and sharing that works for people without an
 account. Arrange them however you like; Nexli keeps count.
 
+**Deployed:** <https://nexli-lists.netlify.app/> — static frontend on Netlify, data,
+accounts, photos and realtime on Supabase. This release adds the version stamp: once the
+v1.0.0 build is deployed, the footer shows it and `/version.json` reports the build.
+
 ![The lists overview](docs/home.png)
+
+> **First deploy?** Follow the [step-by-step deployment guide](docs/DEPLOY.md). It walks
+> through Supabase, free hosting, and the exact auth settings that make sign-up and
+> sign-in work in about half an hour.
 
 ## What it does
 
@@ -36,7 +48,10 @@ account. Arrange them however you like; Nexli keeps count.
   the people who contributed as initials (`Meital Cohen` → **MC**, `Nimrod Vein` → **NV**).
 - **Share outside the app** — a one-time link, WhatsApp, or email. Links can be **view
   only** or **can edit**, expire after the first open, and can be switched off again.
-- **Invite people by email** — they get access the moment they sign in with that address.
+- **You decide who can do what** — the list's creator invites people by email and sets each
+  of them to **can view** or **can edit**, then changes or removes their access at any time,
+  like a shared Google Doc. Everyone with access sees who else is on the list — only the
+  owner can change it.
 - **Works offline / without any setup** — with no backend configured it runs in demo mode
   and saves everything in your browser. Sharing then packs a read-only snapshot into the
   link itself.
@@ -56,12 +71,34 @@ Deleted items wait at the end of the list for 30 days, and finished lists move t
 ## Run it locally
 
 ```bash
-npm install
+npm ci               # Node 20.19+; .nvmrc pins 22
 npm run dev          # http://localhost:5180
 ```
 
 That is the **demo mode**: no accounts, no config, data in `localStorage`. It opens with
 three seeded lists so you can try everything immediately.
+
+```bash
+npm run build        # typecheck + production bundle in dist/
+npm run preview      # serve the production build on :4173
+npm run verify       # version check + typecheck + unit tests + build
+```
+
+## Docker
+
+The whole app runs as a two-stage image: Node builds `dist/`, nginx serves it.
+
+```bash
+docker compose up -d --build        # http://localhost:8080
+docker compose --profile dev up     # hot-reloading dev server on :5180
+./scripts/docker-sql-check.sh       # Postgres + schema access tests
+./scripts/docker-smoke.sh           # build the image and check what it serves
+```
+
+Supabase values are build-time (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`); without
+them the image serves demo mode. See [docs/DOCKER.md](docs/DOCKER.md) for build args,
+health checks, cache/CSP headers and self-hosting notes.
+
 
 ## Two modes
 
@@ -71,6 +108,7 @@ three seeded lists so you can try everything immediately.
 | Where data lives | this browser | Supabase (Postgres) |
 | Accounts | no | email + password |
 | Share with other people | read-only snapshot link | real links + invites, live updates |
+| People with access | roles saved in this browser (a preview) | real accounts, enforced by the database |
 | Editing together | — | yes, with roles |
 
 Both modes use the same UI. The backend is chosen at startup by
@@ -79,16 +117,24 @@ Both modes use the same UI. The backend is chosen at startup by
 
 ## Connect Supabase (once, ~10 minutes)
 
+The full walkthrough, including what you should see after each step and how to fix the
+common failures, is in [docs/DEPLOY.md](docs/DEPLOY.md).
+
 1. Create a free project at [supabase.com](https://supabase.com).
 2. Open **SQL Editor**, paste the whole of [`supabase/schema.sql`](supabase/schema.sql) and
    press **Run**. It creates the tables, access rules, sharing functions, the photo bucket
-   and realtime. It is safe to run again.
+   and realtime. It is safe to run again — and if you connected an earlier version, running
+   it again adds anything newer. Every table, policy, function and trigger is documented in
+   [docs/SQL.md](docs/SQL.md), with verification queries.
 3. **Authentication → Sign In / Providers → Email**: turn **off** "Confirm email" so people
-   can sign up without waiting for an email (the built-in mailer is rate-limited and meant
-   for testing).
+   can sign up and sign in immediately. Supabase's built-in mailer only delivers to your
+   Supabase team's addresses and is capped at 2 messages per hour, so confirmation is not
+   usable for regular visitors unless you configure your own SMTP server.
 4. **Authentication → URL Configuration**: set *Site URL* to your deployed URL and add
-   `http://localhost:5180` to the redirect URLs.
-5. **Project Settings → API**: copy the project URL and the `anon` public key into
+   `http://localhost:5180/**` and `https://your-site/**` to the redirect URLs. This matters
+   for email links (and for sign-in providers, if you ever turn them on).
+5. **Project Settings → API Keys** (or the **Connect** dialog): copy the project URL and the
+   **publishable** key (`sb_publishable_...`, or the legacy `anon` public key) into
    `.env.local`:
 
    ```bash
@@ -97,16 +143,28 @@ Both modes use the same UI. The backend is chosen at startup by
 
    ```dotenv
    VITE_SUPABASE_URL=https://your-project.supabase.co
-   VITE_SUPABASE_ANON_KEY=your-anon-public-key
+   VITE_SUPABASE_ANON_KEY=sb_publishable_your-key
    ```
+
+   The variable name is historical; it accepts the publishable key. Never use the
+   secret/`service_role` key here.
 
 6. Restart `npm run dev`. You will now get the sign-in screen.
 
 ### What the schema sets up
 
-- `lists`, `items`, `list_members`, `share_links` with row-level security.
+- `lists`, `items`, `list_members`, `share_links` and `list_order` with row-level security.
+- Explicit `grant` statements for `authenticated` and `service_role`. Newer Supabase projects
+  no longer expose new tables automatically; without these grants PostgREST returns
+  `permission denied for table …`. RLS still decides which rows each role can touch.
 - Roles per list: **owner** (creator), **editor**, **viewer**. Members are matched by email
   from the JWT, so an invite works as soon as that person signs in.
+- Only the owner can insert, update or delete `list_members` rows; everyone who can read a
+  list can read its member list, which is what the **People with access** dialog shows.
+  A member can end their own access through `leave_list`, which deletes only their own row —
+  the list itself is owner-only and can never be deleted by a member.
+  Invited addresses are lower-cased by a trigger, and the owner cannot be added as their own
+  member.
 - Public links are **not** table access: a visitor only calls `share_read`,
   `share_item_add`, `share_item_update`, `share_item_delete`, `share_reorder` and
   `share_list_update` — all `SECURITY DEFINER` functions that validate the token and its
@@ -121,6 +179,11 @@ Both modes use the same UI. The backend is chosen at startup by
   row-level security.
 - `purge_deleted_items()`, scheduled nightly with `pg_cron` where it is available, which
   removes items 30 days after they were deleted.
+
+Every object above, the full RLS matrix, the functions and triggers, the grants and the
+storage policies are documented in [**docs/SQL.md**](docs/SQL.md). That page also has
+verification queries and shows how `scripts/check-sql.sql` proves the rules with a
+throwaway Postgres.
 
 ## Who created it, and who contributed
 
@@ -185,11 +248,17 @@ Archiving is an owner action, so shared lists can't be archived by an editor by 
 
 ## Sign-in methods
 
-The sign-in screen offers **Google**, **Facebook** and **email + password**. Email works as
-soon as the app is connected to Supabase (with "Confirm email" off, accounts are usable
-immediately). Social sign-in is created on first use — no separate sign-up step.
+Sign-in is deliberately plain: **email + password**, on one screen, with "Sign in" and
+"Create an account" as the only two choices. Email works as soon as the app is connected to
+Supabase (with "Confirm email" off, accounts are usable immediately).
 
-![Sign-in with Google, Facebook or email](docs/auth.png)
+![Sign in with email and password](docs/auth.png)
+
+Google and Facebook are **not** offered on the sign-in screen. The provider code still
+exists (`signInWithProvider` in `src/lib/backends/cloud.ts`, `getProviderAvailability` in
+`src/lib/supabase.ts`) but nothing in the UI calls it, so the buttons cannot appear — not
+even for a moment before Supabase's provider settings load. The setup steps below only
+matter if you deliberately add the buttons back to `src/pages/AuthPage.tsx`.
 
 **Google**
 
@@ -209,18 +278,50 @@ immediately). Social sign-in is created on first use — no separate sign-up ste
    need App Review. In development, add yourself as a tester and use the app in development
    mode — that is enough to try it.
 
-If a provider is not enabled, the button still appears and explains it after a click; email
-keeps working. Provider names are read from the account metadata (`name`, `full_name`), so
-Google/Facebook users get their real initials without filling anything in.
+Names are read from the account metadata (`name`, `full_name`), so accounts created by any
+provider still get sensible initials.
 
 ## How sharing works
+
+Sharing has two parts: the **people** you bring in with an account, and a **link** for
+people who do not have one.
+
+### People with access
+
+![The people with access dialog](docs/share.png)
+
+The person who created a list is the **owner**. Only the owner sees the invite form and the
+permission controls; everyone else with access can open **People** to see who else is on the
+list, but not change it.
+
+- **Invite by email** — type an address and pick **Can view** or **Can edit**. Access starts
+  the moment that person signs in with that address; no email is sent for you. The invite
+  grants access; it does not create an account or deliver a message. Use the **Email** or
+  **WhatsApp** buttons under the share link to send the link yourself. Someone who already
+  has an account does not need the link at all — ask them to sign in and refresh.
+- **Change access** — flip anyone between *can view* and *can edit* in the dropdown. The
+  change applies immediately, and the database enforces it — not just the screen.
+- **Remove access** — the bin button deletes the invitation (or membership) immediately.
+  The list disappears for them, and their next read or edit is refused.
+- **Leave a shared list** — someone the list was shared with can never delete it; only the
+  owner can. Their menu offers **Remove from my lists** instead, and it asks first, because
+  it ends their access: the list and its items stay exactly where they are for the owner and
+  everyone else it is shared with. The owner sees **Delete list**, which is the only action
+  that really removes it.
+- The owner can never be listed twice, and invited addresses are stored lower-case so
+  `Friend@Example.com` and `friend@example.com` are the same person.
+
+In the browser demo there are no other accounts, so the same dialog lets you try the whole
+flow and keeps the roles in this browser. Connect Supabase and those controls become real:
+people sign in with their own accounts, and the database enforces every role.
 
 | Sharing | Demo mode | Cloud mode |
 | --- | --- | --- |
 | Copy link | snapshot of the list inside the URL | `#/s/<token>` link |
 | WhatsApp / email | prefilled text with the link | same |
-| Can view / can edit | read-only copy only | both |
-| Invite by email | — | yes |
+| Link: can view / can edit | read-only copy only | both |
+| Invite by email | saved in this browser (a preview) | real: access when they sign in |
+| Change or remove access | yes, in this browser | yes, enforced by the database |
 | Turn sharing off | — (old links are copies) | yes, deletes the token and ends the session |
 
 Cloud links are **one-time**. The first browser to open one redeems it: the link is spent
@@ -236,35 +337,54 @@ they can be opened more than once — one-time links need the cloud version.
 ## Deploy for free
 
 The app is a static site, so hosting is free and there is nothing to keep running. The
-recommended combination is **a free static host + Supabase free tier**; total cost **$0**.
+production site uses **Netlify + Supabase free tier**, total cost **$0**:
 
-### Recommended: Cloudflare Pages (or Netlify) + Supabase
+| Piece | Where |
+| --- | --- |
+| Site | <https://nexli-lists.netlify.app/> (Netlify, built from Git) |
+| Accounts, lists, photos, realtime | Supabase (`supabase/schema.sql`) |
+| Build | `npm run build` → `dist` (`netlify.toml` already declares it) |
+| Version | `v1.0.0` in the footer; `/version.json` once this build is deployed |
 
-**Why:** no server process, no cold starts for page loads, HTTPS and a free subdomain out of
-the box, and the database is reachable straight from the browser through Supabase's API.
+**Full walkthrough:** [docs/DEPLOY.md](docs/DEPLOY.md) — step by step, with a checkpoint
+after every stage and a troubleshooting table. The short version for a **new** deploy:
 
-**Cloudflare Pages**
+1. Create a Supabase project, run [`supabase/schema.sql`](supabase/schema.sql), and turn off
+   **Confirm email** (see above).
+2. Put the project URL and publishable key in `.env.local`, then check sign-up and sign-in at
+   `http://localhost:5180`.
+3. Push the repo to GitHub, then in Netlify **Add new site → Import an existing project**
+   use build command `npm run build` and publish directory `dist`.
+4. Add `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `NODE_VERSION=22` as build
+   variables, then deploy.
+5. Set Supabase **Site URL** to the resulting `https://<your-site>.netlify.app` and add
+   `https://<your-site>/**` and `http://localhost:5180/**` to the redirect URLs. Sign up in a
+   private window to confirm.
+6. Check the release that went live:
 
-1. Push this folder to GitHub.
-2. Cloudflare dashboard → Workers & Pages → Create → Pages → Connect to Git.
-3. Build command `npm run build`, output directory `dist`.
-4. Add environment variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, then deploy.
-5. Put the resulting `*.pages.dev` URL into Supabase → Authentication → URL Configuration.
+   ```bash
+   curl -s https://<your-site>.netlify.app/version.json
+   ```
 
-Or from the terminal, without Git:
+No GitHub? Build locally and upload `dist` to
+[app.netlify.com/drop](https://app.netlify.com/drop), or use the Netlify CLI:
 
 ```bash
 npm run build
-npx wrangler pages deploy dist
+npx netlify-cli deploy --prod --dir=dist
 ```
 
-**Netlify** — [`netlify.toml`](netlify.toml) is already included, so connecting the repo is
-enough (build `npm run build`, publish `dist`). The fastest route is
-[app.netlify.com/drop](https://app.netlify.com/drop): drag the `dist` folder in, then add
-the two environment variables and redeploy.
+`VITE_` values are baked into the bundle by `npm run build`, so they must be present when you
+build. Changing them in a host's dashboard later does nothing until you rebuild and redeploy.
+
+**Cloudflare Pages** — import the repo, build `npm run build`, output `dist`, add the two env
+vars; or build locally and run `npx wrangler pages deploy dist --project-name nexli`.
 
 **Vercel** — import the repo; it detects Vite. Add the two env vars. Hobby plan is fine for a
 personal project.
+
+**Docker** — the production image serves the same build through nginx with health checks and
+cache/security headers; see [docs/DOCKER.md](docs/DOCKER.md).
 
 ### Other free options
 
@@ -274,7 +394,7 @@ personal project.
 | Static host | Netlify | ~100 GB bandwidth/month, drag & drop deploys |
 | Static host | Vercel Hobby | ~100 GB bandwidth/month, personal/non-commercial |
 | Static host | GitHub Pages | hash routing works, but set `base` in `vite.config.ts` for project pages |
-| Database + auth + files | Supabase | 2 projects, ~500 MB database, 1 GB files, 50k monthly users, realtime |
+| Database + auth + files | Supabase | 2 projects, ~500 MB database, 1 GB files, 5 GB egress, 50k monthly users, realtime |
 | Database only | Neon | ~0.5 GB; you would add your own auth and storage |
 | No backend at all | the demo mode | snapshot links only, no collaboration |
 
@@ -284,18 +404,12 @@ Free tiers change; check the host's current limits before you rely on one.
 
 1. **Supabase pauses idle projects** (after roughly a week without activity). The first
    visit after a pause wakes it up and can take a few seconds; a scheduled ping keeps it
-   warm. A tiny GitHub Action works:
-
-   ```yaml
-   name: keep-supabase-awake
-   on:
-     schedule: [{ cron: '0 6 * * 1' }]
-   jobs:
-     ping:
-       runs-on: ubuntu-latest
-       steps:
-         - run: curl -sS "${{ secrets.SUPABASE_URL }}/rest/v1/" -H "apikey: ${{ secrets.SUPABASE_ANON_KEY }}" > /dev/null
-   ```
+   warm. The repository already includes
+   [`.github/workflows/keep-supabase-awake.yml`](.github/workflows/keep-supabase-awake.yml),
+   which runs weekly. Add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` under the
+   repository's **Settings → Secrets and variables → Actions**; until then the job warns and
+   skips. The full version, including a no-GitHub option, is in
+   [docs/DEPLOY.md](docs/DEPLOY.md#keep-the-project-awake).
 
 2. **A custom domain is the only paid extra.** Everything else — hosting, database, auth,
    storage, HTTPS — fits in free tiers for a personal app. Photos are resized to about
@@ -304,24 +418,64 @@ Free tiers change; check the host's current limits before you rely on one.
 ## Verify it
 
 ```bash
-npm run build            # typecheck + production bundle
-npm run preview          # serve the production build on :4173
+npm run verify           # version check + typecheck + 51 unit tests + production build
+npm test                 # unit tests only (Vitest)
+npm run test:sql         # real Postgres: applies schema + RLS tests (needs Docker)
+npm run test:ui          # headless Chrome walkthrough
+npm run test:docker      # build the image and smoke-test health, version and headers
 ```
 
-Two checks are included:
+| Check | What it proves |
+| --- | --- |
+| `npm test` | Pure logic: names and duplicates, currency totals, ordering, 30-day retention, snapshot links, hash routing, share sessions, the whole demo backend, and that `package.json`/`VERSION`/`CHANGELOG`/build agree. |
+| `npm run test:sql` | A throwaway `postgres:16-alpine` runs `scripts/supabase-shim.sql`, `supabase/schema.sql` and `scripts/check-sql.sql`: owner, stranger, viewer, editor and anonymous share-link visitors each see exactly what they should, only the owner can change or remove access, a member cannot delete the list, and leaving removes only their own membership. |
+| `npm run test:ui` | The browser walkthrough: add, tick, drag, search/sort, delete/restore/purge, invite and change permissions, leave a shared list, share, archive and themes — plus the version in the footer and `/version.json` when served from a build. |
+| `npm run test:docker` | The production image starts, becomes healthy, serves the app, the hashed bundles, `/version.json`, the SPA fallback and the security/cache headers. |
+
+`npm run test:ui` expects the app on `http://localhost:5180` (`BASE_URL` overrides it) and
+Chrome at the platform default (`CHROME_PATH` overrides it). It writes screenshots to
+`.shots/`. The SQL check has a Compose variant, `npm run test:sql:docker`, and
+[docs/SQL.md](docs/SQL.md#test-harness) documents every assertion.
+
+## Versioning and releases
+
+The version is SemVer and lives in [`package.json`](package.json), [`VERSION`](VERSION), the
+lockfile and the newest [`CHANGELOG.md`](CHANGELOG.md) heading. The app reads it from the
+build, shows it in the footer and profile dialog, and writes it to `/version.json`:
 
 ```bash
-node scripts/ui-check.mjs      # headless Chrome walkthrough: add, tick, drag, share, mobile
-./scripts/check-sql.sh         # real Postgres: applies schema + RLS tests (needs Docker)
+npm run version:check              # the four files agree
+npm run release -- patch           # 1.0.0 → 1.0.1, commit + tag v1.0.1
+npm run release -- minor --dry-run # preview a 1.1.0 release
+git push --follow-tags             # CI verifies the tag; Netlify rebuilds
 ```
 
-`scripts/ui-check.mjs` expects the dev server on `http://localhost:5180` and Chrome at the
-usual macOS path. It walks through adding, ticking, dragging, deleting/restoring/purging,
-sharing, archiving and switching themes, and writes screenshots to `.shots/`.
+Pushing a `v*` tag runs the release workflow, which re-runs every check, attaches
+`nexli-dist.zip` and publishes the CHANGELOG section as the GitHub release. The full process,
+including when to bump which part and how the database schema versioning works, is in
+[docs/VERSIONING.md](docs/VERSIONING.md).
 
-The SQL check spins up a throwaway Postgres, applies Supabase stand-ins and asserts that an
-owner, a stranger, a viewer, an editor and anonymous share-link visitors each see exactly
-what they should.
+## Git, CI and deployment
+
+The repository is ready to push: `main` is tidy, `v1.0.0` is tagged, and CI runs every check
+on push and pull request.
+
+```bash
+git remote add origin git@github.com:YOUR-USERNAME/nexli.git
+git push -u origin main --follow-tags
+```
+
+Then connect the repository to Netlify (`netlify.toml` is already present) and add
+`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as build variables. Workflows included:
+
+| Workflow | Trigger | Runs |
+| --- | --- | --- |
+| [`ci.yml`](.github/workflows/ci.yml) | push to `main`, pull requests | version check, typecheck, 51 unit tests, build, SQL tests, Docker smoke test, browser walkthrough |
+| [`release.yml`](.github/workflows/release.yml) | `v*` tag | re-checks, packages `dist`, publishes the GitHub release |
+| [`keep-supabase-awake.yml`](.github/workflows/keep-supabase-awake.yml) | weekly | pings the free Supabase project so it does not pause |
+
+Dependabot watches npm, Actions and the Docker base image; issue and PR templates are in
+`.github/`.
 
 ## Project layout
 
@@ -333,12 +487,23 @@ src/
     backends/cloud.ts     Supabase (tables + share RPCs)
     snapshot.ts           compress a list into a URL
     supabase.ts           mode switch from env vars
+    version.ts            build version injected by vite.config.ts
     types.ts              List / Item / Member / roles
   components/             dialogs, list header, item row, drag list, UI bits
   pages/                  Home, List, Share, Snapshot, Auth
   state/AppContext.tsx    auth, list summaries, toasts
+tests/                    Vitest unit tests (utils, snapshot, router, backend, version)
 supabase/schema.sql       tables, RLS, share functions, storage, realtime
-scripts/                  SQL access tests + browser walkthrough
+scripts/                  SQL tests, version/release tooling, browser walkthrough
+docker/nginx.conf         production static server
+Dockerfile                multi-stage build → nginx
+docker-compose.yml        web, dev and SQL-test profiles
+docs/DEPLOY.md            free deployment + login/sign-up setup, step by step
+docs/DOCKER.md            image, Compose, self-hosting and smoke tests
+docs/SQL.md               the full database reference
+docs/VERSIONING.md        SemVer policy and release process
+VERSION, CHANGELOG.md     release number and release notes
+.github/workflows/        CI, release and keep-alive
 ```
 
 Built with React 19, TypeScript, Tailwind CSS 4, `@dnd-kit` and Supabase. Hash routing
@@ -348,7 +513,12 @@ rewrite rules.
 ## Notes and limits
 
 - **No email is sent.** Inviting by email grants access; you still send the link yourself
-  through WhatsApp or mail. That keeps the app free and spam-free.
+  through WhatsApp or mail. That keeps the app free and spam-free. It also means sign-up is
+  open to anyone with an email address — add CAPTCHA, or custom SMTP + confirmation, if you
+  need verified accounts.
+- **No "Forgot password" screen yet.** With confirmation off no email is sent at all. Reset
+  someone's password from Supabase → **Authentication → Users**, or add the flow after
+  configuring custom SMTP.
 - **Deleted means deleted after 30 days.** There is no long-term recycle bin; the Deleted
   section is a safety net, not storage.
 - **Demo mode is per browser.** Clearing site data clears the lists. Use the share snapshot
@@ -361,4 +531,8 @@ rewrite rules.
   hotlinking, its thumbnail breaks — upload the file instead when it needs to last.
 - **Viewers** can open item details but cannot change anything; the API enforces this too,
   not just the UI.
-- **Deleting a list** removes it for everyone it was shared with.
+- **Permissions belong to the owner.** Editors and viewers can use the list but cannot invite
+  people, change roles, remove anyone, rename the list, archive it, or delete it. A list
+  shared with you can only be removed from *your* lists — that asks for confirmation and
+  ends your access, while the list stays with its owner.
+- **Deleting a list** removes it for everyone it was shared with, and stays owner-only.
