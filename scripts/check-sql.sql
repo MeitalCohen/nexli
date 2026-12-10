@@ -22,7 +22,7 @@ insert into auth.users (id, email) values
 -- --------------------------------------------------------------------------
 set role authenticated;
 set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
-set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
 
 insert into public.lists (id, owner_id, title, subject)
 values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '11111111-1111-4111-8111-111111111111', 'Board games', 'Games night');
@@ -32,6 +32,18 @@ insert into public.items (id, list_id, title, position) values
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Wingspan', 1);
 
 select public.expect((select public.list_role('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')) = 'owner', 'owner sees their own list as owner');
+select public.expect(
+  (select owner_name from public.lists where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') = 'Nimrod Vein',
+  'the list records who created it'
+);
+select public.expect(
+  (select created_by_name from public.items where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1') = 'Nimrod Vein',
+  'items record their author'
+);
+select public.expect(
+  (select created_by from public.items where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1') = '11111111-1111-4111-8111-111111111111',
+  'the item author is the signed-in user'
+);
 
 -- --------------------------------------------------------------------------
 -- A stranger sees nothing
@@ -58,12 +70,12 @@ $$;
 reset role;
 set role authenticated;
 set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
-set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
 insert into public.list_members (list_id, email, role)
 values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'friend@test.dev', 'viewer');
 
 set request.jwt.claim.sub = '22222222-2222-4222-8222-222222222222';
-set request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","email":"friend@test.dev","role":"authenticated"}';
+set request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","email":"friend@test.dev","role":"authenticated","user_metadata":{"name":"Meital Cohen"}}';
 
 select public.expect((select count(*) from public.lists) = 1, 'viewer sees the shared list');
 select public.expect((select count(*) from public.items) = 2, 'viewer sees its items');
@@ -93,14 +105,18 @@ select public.expect((select count(*) from public.list_members) = 1, 'viewer can
 -- Promoted to editor: can write
 -- --------------------------------------------------------------------------
 set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
-set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
 update public.list_members set role = 'editor' where email = 'friend@test.dev';
 
 set request.jwt.claim.sub = '22222222-2222-4222-8222-222222222222';
-set request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","email":"friend@test.dev","role":"authenticated"}';
+set request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","email":"friend@test.dev","role":"authenticated","user_metadata":{"name":"Meital Cohen"}}';
 insert into public.items (id, list_id, title, position)
 values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Azul', 2);
 select public.expect((select count(*) from public.items) = 3, 'editor adds items');
+select public.expect(
+  (select created_by_name from public.items where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3') = 'Meital Cohen',
+  'an editor is recorded as the author of what they add'
+);
 
 -- --------------------------------------------------------------------------
 -- Public share link, view only
@@ -108,7 +124,7 @@ select public.expect((select count(*) from public.items) = 3, 'editor adds items
 reset role;
 set role authenticated;
 set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
-set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
 insert into public.share_links (token, list_id, role)
 values ('33333333-3333-4333-8333-333333333333', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'viewer');
 
@@ -119,6 +135,10 @@ set request.jwt.claims = '{"role":"anon"}';
 select public.expect((select count(*) from public.lists) = 0, 'anon has no direct table access');
 
 select public.expect((public.share_read('33333333-3333-4333-8333-333333333333') ->> 'role') = 'viewer', 'share_read reports the link role');
+select public.expect(
+  (public.share_read('33333333-3333-4333-8333-333333333333') -> 'list' ->> 'ownerName') = 'Nimrod Vein',
+  'share_read exposes who created the list'
+);
 select public.expect(jsonb_array_length(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') = 3, 'share_read returns items in order');
 select public.expect((public.share_read('99999999-9999-4999-8999-999999999999') is null), 'unknown token returns null');
 
@@ -138,16 +158,26 @@ $$;
 reset role;
 set role authenticated;
 set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
-set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
 update public.share_links set role = 'editor' where token = '33333333-3333-4333-8333-333333333333';
 
 set role anon;
+set request.jwt.claim.sub = '';
 set request.jwt.claims = '{"role":"anon"}';
 
-select public.expect(
-  (public.share_item_add('33333333-3333-4333-8333-333333333333', '{"title":"Codenames","note":"party game"}'::jsonb) ->> 'title') = 'Codenames',
-  'editor link adds an item'
-);
+do $$
+declare
+  added jsonb;
+begin
+  added := public.share_item_add('33333333-3333-4333-8333-333333333333', '{"title":"Codenames","note":"party game"}'::jsonb);
+  if added ->> 'title' is distinct from 'Codenames' then
+    raise exception 'FAIL: editor link adds an item';
+  end if;
+  if added ->> 'createdBy' is not null then
+    raise exception 'FAIL: anonymous contributors are not attributed';
+  end if;
+end;
+$$;
 
 select public.share_item_update(
   '33333333-3333-4333-8333-333333333333',
@@ -209,11 +239,12 @@ select public.expect(
 reset role;
 set role authenticated;
 set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
-set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
 update public.items set deleted_at = now() - interval '40 days'
  where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3';
 
 set role anon;
+set request.jwt.claim.sub = '';
 select public.expect(
   not exists (
     select 1 from jsonb_array_elements(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') e
@@ -252,10 +283,11 @@ select public.expect(
 reset role;
 set role authenticated;
 set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
-set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
 delete from public.share_links where token = '33333333-3333-4333-8333-333333333333';
 
 set role anon;
+set request.jwt.claim.sub = '';
 select public.expect((public.share_read('33333333-3333-4333-8333-333333333333') is null), 'revoked link stops working');
 
 reset role;

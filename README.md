@@ -19,6 +19,8 @@ account.
 - **An archive for finished lists** — when the last item is ticked off, Gather asks whether to
   move the list to the archive. Archived lists have their own page and come back in one click.
 - **Light and dark** — follows your system by default, with a one-tap toggle in the top bar.
+- **Who made it, and when** — every list records its creator and creation date, and shows
+  the people who contributed as initials (`Meital Cohen` → **MC**, `Nimrod Vein` → **NV**).
 - **Share outside the app** — a link, WhatsApp, or email. Links can be **view only** or
   **can edit**, and can be switched off again.
 - **Invite people by email** — they get access the moment they sign in with that address.
@@ -99,8 +101,28 @@ Both modes use the same UI. The backend is chosen at startup by
 - A public `item-images` storage bucket; uploads are restricted to `your-user-id/...`.
 - Realtime publication on `items`, so two people editing the same list see each other's
   changes.
+- `owner_name` on lists and `created_by` / `created_by_name` on items, stamped by triggers
+  from the caller's token, so authorship cannot be spoofed.
 - `purge_deleted_items()`, scheduled nightly with `pg_cron` where it is available, which
   removes items 30 days after they were deleted.
+
+## Who created it, and who contributed
+
+Lists carry their own little history:
+
+- **Created by** + **date** sit under the progress bar, as an initials badge. Hover the badge
+  to see the full name.
+- **Contributors** are everyone who added at least one item — shown as initials, with the
+  count. Hover to see each name.
+- Opening an item shows **Added by** and the date, so a shared list has a clear trail.
+- Names are collected when someone signs up. Anyone can change theirs later from the avatar
+  menu → **Your name**; new lists and items use the new initials.
+- People editing through a share link without an account are not attributed (they show as
+  **Guest**). Signing in is what puts a name — and initials — on a contribution.
+
+Under the hood the database stamps the author from the signed-in token with a trigger, so a
+client cannot claim to be someone else. Lists created before this feature get their owner
+name backfilled from their account; older items stay unattributed.
 
 ## Tidying up: Deleted and Archive
 

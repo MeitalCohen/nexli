@@ -21,10 +21,15 @@ const LOCAL_USER: AppUser = { id: 'local-user', email: 'you@this-browser', name:
 interface LocalDB {
   lists: ShoppingList[]
   items: Item[]
+  profile?: { name: string }
 }
 
 function emptyDB(): LocalDB {
-  return { lists: [], items: [] }
+  return { lists: [], items: [], profile: { name: '' } }
+}
+
+function profileName(db: LocalDB): string {
+  return db.profile?.name?.trim() || 'You'
 }
 
 function readDB(): LocalDB {
@@ -33,6 +38,7 @@ function readDB(): LocalDB {
     if (!raw) return seedDB()
     const parsed = JSON.parse(raw) as LocalDB
     if (!parsed || !Array.isArray(parsed.lists) || !Array.isArray(parsed.items)) return seedDB()
+    if (!parsed.profile) parsed.profile = { name: '' }
     // Deleted items linger for 30 days, then quietly disappear for good.
     const kept = parsed.items.filter((item) => !isPurgeable(item.deletedAt ?? null))
     if (kept.length !== parsed.items.length) {
@@ -68,6 +74,7 @@ function seedDB(): LocalDB {
       color,
       currency,
       ownerId: LOCAL_USER.id,
+      ownerName: 'You',
       role: 'owner',
       archivedAt: null,
       createdAt: nowIso(),
@@ -87,6 +94,8 @@ function seedDB(): LocalDB {
         price: row.price ?? null,
         position: index,
         deletedAt: null,
+        createdBy: row.createdBy ?? LOCAL_USER.id,
+        createdByName: row.createdByName ?? 'You',
         createdAt: nowIso(),
       })
     })
@@ -110,9 +119,15 @@ function seedDB(): LocalDB {
       purchasedAt: '2025-11-14',
       price: 44.9,
     },
-    { title: 'Wingspan', imageUrl: emojiArt('🦜', clay[0], clay[1]), note: 'The one with the pretty bird art' },
+    {
+      title: 'Wingspan',
+      imageUrl: emojiArt('🦜', clay[0], clay[1]),
+      note: 'The one with the pretty bird art',
+      createdBy: 'demo-meital',
+      createdByName: 'Meital Cohen',
+    },
     { title: 'Azul', checked: true, store: 'Amazon', purchasedAt: '2025-11-02', price: 31.5 },
-    { title: 'Codenames' },
+    { title: 'Codenames', createdBy: 'demo-meital', createdByName: 'Meital Cohen' },
     { title: 'Dixit', note: 'Ask Meital which edition' },
   ])
 
@@ -149,7 +164,7 @@ export const localBackend: Backend = {
   mode: 'local',
 
   async currentUser() {
-    return LOCAL_USER
+    return { ...LOCAL_USER, name: profileName(readDB()) }
   },
   onAuthStateChange() {
     return () => {}
@@ -161,6 +176,11 @@ export const localBackend: Backend = {
     throw new Error('Sign-up is only available when the app is connected to Supabase.')
   },
   async signOut() {},
+  async updateProfileName(name: string) {
+    const db = readDB()
+    db.profile = { name: name.trim() }
+    writeDB(db)
+  },
 
   async listSummaries(): Promise<ListSummary[]> {
     const db = readDB()
@@ -194,6 +214,7 @@ export const localBackend: Backend = {
       id: uid(),
       ...input,
       ownerId: LOCAL_USER.id,
+      ownerName: profileName(db),
       role: 'owner',
       archivedAt: null,
       createdAt: nowIso(),
@@ -236,6 +257,8 @@ export const localBackend: Backend = {
       price: input.price ?? null,
       position: items.length ? Math.max(...items.map((i) => i.position)) + 1 : 0,
       deletedAt: null,
+      createdBy: LOCAL_USER.id,
+      createdByName: profileName(db),
       createdAt: nowIso(),
     }
     db.items.push(item)
@@ -310,6 +333,7 @@ export const localBackend: Backend = {
       ...list,
       id: uid(),
       ownerId: LOCAL_USER.id,
+      ownerName: profileName(db),
       role: 'owner',
       archivedAt: null,
       createdAt: nowIso(),
@@ -317,7 +341,15 @@ export const localBackend: Backend = {
     }
     db.lists.unshift(copy)
     items.forEach((item, index) => {
-      db.items.push({ ...item, id: uid(), listId: copy.id, position: index, deletedAt: null })
+      db.items.push({
+        ...item,
+        id: uid(),
+        listId: copy.id,
+        position: index,
+        deletedAt: null,
+        createdBy: LOCAL_USER.id,
+        createdByName: profileName(db),
+      })
     })
     writeDB(db)
     return copy

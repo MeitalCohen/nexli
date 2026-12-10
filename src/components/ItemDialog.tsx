@@ -3,7 +3,7 @@ import { CalendarDays, ImagePlus, Loader2, Store, Tag, Trash2, X } from 'lucide-
 import type { Item, ShoppingList } from '../lib/types'
 import { formatDate, todayInput } from '../lib/utils'
 import { useApp } from '../state/AppContext'
-import { Modal, Switch } from './ui'
+import { Avatar, Modal, Switch } from './ui'
 
 export interface ItemDraft {
   title: string
@@ -350,6 +350,17 @@ export function ItemDialog({
         {error ? (
           <p className="rounded-xl bg-clay-soft/70 px-3 py-2 text-[12.5px] font-medium text-clay-deep">{error}</p>
         ) : null}
+        {mode === 'edit' && item ? (
+          <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
+            <Avatar name={item.createdByName} size={18} />
+            <span>
+              Added by{' '}
+              <span className="font-medium text-ink-2">{item.createdByName?.trim() || 'Guest'}</span>
+              {item.createdAt ? <> · {formatDate(item.createdAt)}</> : null}
+            </span>
+          </div>
+        ) : null}
+
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[11px] text-muted">
             {mode === 'edit' ? 'Deleted items stay in the list for 30 days.' : 'Photos are resized to keep lists light.'}

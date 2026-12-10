@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, Check, Loader2 } from 'lucide-react'
 import { useApp } from '../state/AppContext'
+import { initials } from '../lib/utils'
 import { navigate } from '../lib/router'
 import { EmojiTile, ProgressBar } from '../components/ui'
 import { Logo } from '../components/TopBar'
@@ -20,6 +21,7 @@ function friendlyAuthError(message: string): string {
 export function AuthPage() {
   const { signIn, signUp, user } = useApp()
   const [mode, setMode] = useState<'signin' | 'signup'>('signin')
+  const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -38,6 +40,10 @@ export function AuthPage() {
       setError('Enter the email address you want to use.')
       return
     }
+    if (mode === 'signup' && !name.trim()) {
+      setError('Add your name so people know who you are.')
+      return
+    }
     if (password.length < 6) {
       setError('Use at least 6 characters for your password.')
       return
@@ -47,7 +53,7 @@ export function AuthPage() {
       if (mode === 'signin') {
         await signIn(email, password)
       } else {
-        const result = await signUp(email, password)
+        const result = await signUp(email, password, name.trim())
         if (result.needsConfirmation) {
           setNotice('Almost there — open the confirmation email, then sign in.')
           setMode('signin')
@@ -132,6 +138,25 @@ export function AuthPage() {
           </p>
 
           <form className="mt-6 space-y-3.5" onSubmit={submit}>
+            {mode === 'signup' ? (
+              <div>
+                <label className="label" htmlFor="auth-name">
+                  Your name
+                </label>
+                <input
+                  id="auth-name"
+                  className="field"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Meital Cohen"
+                  autoComplete="name"
+                  maxLength={80}
+                />
+                <p className="mt-1 text-[11px] text-muted">
+                  Your initials ({name.trim() ? initials(name) : '—'}) show on lists and items.
+                </p>
+              </div>
+            ) : null}
             <div>
               <label className="label" htmlFor="auth-email">
                 Email

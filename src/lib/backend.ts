@@ -33,8 +33,9 @@ export interface Backend {
   currentUser(): Promise<AppUser | null>
   onAuthStateChange(cb: (user: AppUser | null) => void): () => void
   signIn(email: string, password: string): Promise<void>
-  signUp(email: string, password: string): Promise<SignUpResult>
+  signUp(email: string, password: string, name: string): Promise<SignUpResult>
   signOut(): Promise<void>
+  updateProfileName(name: string): Promise<void>
 
   listSummaries(): Promise<ListSummary[]>
   loadList(scope: Scope): Promise<LoadedList | null>

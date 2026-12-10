@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowUpRight, Eye, Loader2, Lock, Plus, Share2 } from 'lucide-react'
 import type { Item, Scope } from '../lib/types'
-import { formatPrice, orderItems, withPositions } from '../lib/utils'
+import { contributorList, formatPrice, orderItems, withPositions } from '../lib/utils'
 import { useApp } from '../state/AppContext'
 import { useListData } from '../hooks/useListData'
 import { ItemsList } from '../components/ItemsList'
@@ -29,6 +29,7 @@ export function SharePage({ token }: { token: string }) {
     .filter((item) => item.deletedAt)
     .sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? ''))
   const checked = bought.length
+  const contributors = useMemo(() => contributorList(items), [items])
   const spent = activeItems.reduce((sum, item) => (item.checked && item.price !== null ? sum + item.price : sum), 0)
 
   async function addFromInput(event: FormEvent) {
@@ -196,6 +197,7 @@ export function SharePage({ token }: { token: string }) {
         list={list}
         total={activeItems.length}
         checked={checked}
+        contributors={contributors}
         canEdit={false}
         badge={
           <span className="chip bg-paper-2 text-ink-2">

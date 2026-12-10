@@ -215,9 +215,25 @@ try {
   check('snapshot page renders the shared copy', snapshotTitle === 'Board games', snapshotTitle)
   await page.screenshot({ path: path.join(SHOTS, 'snapshot.png'), fullPage: true })
 
-  // -------------------------------------------------------------- new list
+  // ------------------------------------------------------------- profile name
   await page.goto(`${BASE}/#/`, { waitUntil: 'networkidle2' })
   await wait(500)
+  await page.click('button[aria-label="Account menu"]')
+  await clickByText('button', 'Your name')
+  await page.waitForSelector('#profile-name')
+  await page.click('#profile-name')
+  await page.keyboard.press('End')
+  for (let i = 0; i < 40; i++) await page.keyboard.press('Backspace')
+  await page.keyboard.type('Nimrod Vein')
+  await page.screenshot({ path: path.join(SHOTS, 'profile-dialog.png') })
+  await clickByText('button', 'Save', '[role="dialog"]')
+  await wait(800)
+  const profileSet = await page.evaluate(() =>
+    [...document.querySelectorAll('[role="img"]')].some((el) => el.getAttribute('aria-label') === 'Nimrod Vein'),
+  )
+  check('the profile name drives the initials', profileSet)
+
+  // -------------------------------------------------------------- new list
   await clickByText('button', 'New list')
   await page.waitForSelector('[role="dialog"]')
   await wait(300)
@@ -227,6 +243,15 @@ try {
   await clickByText('button', 'Create list')
   await wait(900)
   check('creating a list navigates to it', (await text('h1')) === 'Camping trip', await text('h1'))
+
+  const creatorLabel = await page.evaluate(() => {
+    const header = document.querySelector('h1')?.closest('section')
+    return header?.querySelector('[role="img"]')?.getAttribute('aria-label') ?? ''
+  })
+  check('a new list records who created it', creatorLabel === 'Nimrod Vein', creatorLabel)
+  check('the list shows a creation date and contributor count', (await bodyText()).includes('Created by'))
+  await page.screenshot({ path: path.join(SHOTS, 'authors.png'), fullPage: true })
+
 
   // ------------------------------------------------ photos are shrunk on upload
   await page.click('button[aria-label="Add with a photo or details"]')
@@ -273,6 +298,13 @@ try {
     Boolean(photo) && Math.max(photo.width, photo.height) <= 720 && photo.chars < 260_000,
     photo ? `${photo.width}×${photo.height}, ${Math.round(photo.chars / 1024)} KB in storage` : 'no photo saved',
   )
+
+  await clickByText('li [role="button"]', 'Big poster')
+  await page.waitForSelector('[role="dialog"]')
+  const itemAuthor = await text('[role="dialog"]')
+  check('items show who added them', itemAuthor.includes('Added by') && itemAuthor.includes('Nimrod Vein'))
+  await page.keyboard.press('Escape')
+  await wait(300)
 
   // ------------------------------------------------------- all bought → archive
   await openList('Birthday for Noa')

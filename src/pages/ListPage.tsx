@@ -13,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { Item, Scope } from '../lib/types'
-import { cn, formatPrice, orderItems, pluralize, withPositions } from '../lib/utils'
+import { cn, contributorList, formatPrice, orderItems, pluralize, withPositions } from '../lib/utils'
 import { useApp } from '../state/AppContext'
 import { useListData } from '../hooks/useListData'
 import { ItemsList } from '../components/ItemsList'
@@ -47,6 +47,7 @@ export function ListPage({ listId }: { listId: string }) {
     .filter((item) => item.deletedAt)
     .sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? ''))
   const checked = bought.length
+  const contributors = useMemo(() => contributorList(items), [items])
   const spent = activeItems.reduce((sum, item) => (item.checked && item.price !== null ? sum + item.price : sum), 0)
   const canEdit = list?.role !== 'viewer'
   const isOwner = list?.role === 'owner'
@@ -284,6 +285,7 @@ export function ListPage({ listId }: { listId: string }) {
         list={list}
         total={activeItems.length}
         checked={checked}
+        contributors={contributors}
         canEdit={isOwner}
         onSettings={() => setFormOpen(true)}
         badge={

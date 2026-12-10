@@ -29,8 +29,9 @@ interface AppContextValue {
   user: AppUser | null
   authReady: boolean
   signIn: (email: string, password: string) => Promise<void>
-  signUp: (email: string, password: string) => Promise<SignUpResult>
+  signUp: (email: string, password: string, name: string) => Promise<SignUpResult>
   signOut: () => Promise<void>
+  updateProfileName: (name: string) => Promise<void>
   lists: ListSummary[]
   listsLoading: boolean
   refreshLists: () => Promise<void>
@@ -125,8 +126,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await backend.signIn(email, password)
         notify('Welcome back.')
       },
-      signUp: async (email, password) => {
-        const result = await backend.signUp(email, password)
+      signUp: async (email, password, name) => {
+        const result = await backend.signUp(email, password, name)
         if (result.needsConfirmation) {
           notify('Check your inbox to confirm the address, then sign in.')
         } else {
@@ -138,6 +139,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await backend.signOut()
         setLists([])
         notify('Signed out.')
+      },
+      updateProfileName: async (name: string) => {
+        await backend.updateProfileName(name)
+        setUser((current) => (current ? { ...current, name: name.trim() } : current))
+        notify('Your name is saved.')
       },
       lists,
       listsLoading,

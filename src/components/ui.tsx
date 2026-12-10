@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Check, X } from 'lucide-react'
 import { cn, colorTheme, initials } from '../lib/utils'
 import { useTheme } from '../state/ThemeContext'
-import type { ListColor } from '../lib/types'
+import type { Contributor, ListColor } from '../lib/types'
 
 /* ------------------------------------------------------------------ Modal */
 
@@ -198,23 +198,75 @@ export function Menu({
 
 /* --------------------------------------------------------------- Avatar */
 
-export function Avatar({ email, size = 32 }: { email: string; size?: number }) {
+export function Avatar({
+  email,
+  name,
+  size = 32,
+  className,
+}: {
+  email?: string | null
+  name?: string | null
+  size?: number
+  className?: string
+}) {
+  const label = name?.trim() || email?.trim() || '?'
   const palette = ['#c4553a', '#557a5c', '#c9902f', '#37667f', '#7a4b6b']
-  const hash = [...email].reduce((acc, char) => acc + char.charCodeAt(0), 0)
+  const hash = [...label].reduce((acc, char) => acc + char.charCodeAt(0), 0)
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white"
+      className={cn(
+        'inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white',
+        className,
+      )}
       style={{
         width: size,
         height: size,
         background: palette[hash % palette.length],
-        fontSize: size * 0.36,
+        fontSize: size * 0.42,
         letterSpacing: '0.01em',
       }}
-      title={email}
-      aria-hidden
+      title={name ? `${name}${email ? ` · ${email}` : ''}` : (email ?? undefined)}
+      role="img"
+      aria-label={name ?? email ?? 'Contributor'}
     >
-      {initials(email)}
+      {initials(label)}
+    </span>
+  )
+}
+
+export function AvatarStack({
+  people,
+  size = 22,
+  max = 3,
+}: {
+  people: Contributor[]
+  size?: number
+  max?: number
+}) {
+  const shown = people.slice(0, max)
+  const extra = people.length - shown.length
+  return (
+    <span className="flex items-center gap-1">
+      {shown.map((person) => (
+        <Avatar
+          key={person.id}
+          name={person.name}
+          size={size}
+          className="ring-2 ring-card"
+        />
+      ))}
+      {extra > 0 ? (
+        <span
+          className="flex items-center justify-center rounded-full bg-paper-2 font-semibold text-ink-2 ring-2 ring-card"
+          style={{ height: size, minWidth: size, fontSize: size * 0.42 }}
+          title={people
+            .slice(max)
+            .map((person) => person.name)
+            .join(', ')}
+        >
+          +{extra}
+        </span>
+      ) : null}
     </span>
   )
 }

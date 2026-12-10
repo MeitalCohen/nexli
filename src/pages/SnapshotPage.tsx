@@ -65,6 +65,7 @@ export function SnapshotPage({ payload }: { payload: string }) {
     color: snapshot.color,
     currency: snapshot.currency,
     ownerId: 'snapshot',
+    ownerName: snapshot.owner ?? null,
     role: 'viewer',
     archivedAt: null,
     createdAt: new Date().toISOString(),

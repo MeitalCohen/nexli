@@ -1,4 +1,4 @@
-import type { Item, ListColor } from './types'
+import type { Contributor, Item, ListColor } from './types'
 
 export function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(' ')
@@ -44,11 +44,32 @@ export function todayInput(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
-export function initials(email: string): string {
-  const name = email.split('@')[0]
-  const parts = name.split(/[._-]+/).filter(Boolean)
+/**
+ * "Meital Cohen" → MC, "Nimrod Vein" → NV, "nimrod.vein@mail.com" → NV,
+ * a single word or handle → its first letter.
+ */
+export function initials(value: string | null | undefined): string {
+  if (!value) return '?'
+  const name = value.includes('@') ? value.split('@')[0] : value
+  const parts = name.trim().split(/[\s._-]+/).filter(Boolean)
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
-  return name.slice(0, 2).toUpperCase()
+  return (parts[0]?.[0] ?? '?').toUpperCase()
+}
+
+export function contributorList(items: Item[]): Contributor[] {
+  const byAuthor = new Map<string, Contributor>()
+  for (const item of items) {
+    if (!item.createdBy && !item.createdByName) continue
+    const key = item.createdBy ?? `name:${item.createdByName}`
+    const existing = byAuthor.get(key) ?? {
+      id: key,
+      name: item.createdByName?.trim() || 'Guest',
+      count: 0,
+    }
+    existing.count += 1
+    byAuthor.set(key, existing)
+  }
+  return [...byAuthor.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
 }
 
 export function pluralize(count: number, singular: string, plural = `${singular}s`): string {

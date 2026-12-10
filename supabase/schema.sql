@@ -16,6 +16,7 @@ create table if not exists public.lists (
   emoji       text not null default '🛒',
   color       text not null default 'clay',
   currency    text not null default 'USD',
+  owner_name  text,
   archived_at timestamptz,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
@@ -33,6 +34,8 @@ create table if not exists public.items (
   price        numeric(12, 2),
   position     integer not null default 0,
   deleted_at   timestamptz,
+  created_by   uuid references auth.users (id) on delete set null,
+  created_by_name text,
   created_at   timestamptz not null default now()
 );
 create index if not exists items_list_position_idx on public.items (list_id, position);
@@ -41,6 +44,67 @@ create index if not exists items_deleted_idx on public.items (list_id, deleted_a
 -- Existing installs: add the newer columns without touching data.
 alter table public.lists add column if not exists archived_at timestamptz;
 alter table public.items add column if not exists deleted_at timestamptz;
+alter table public.lists add column if not exists owner_name text;
+alter table public.items add column if not exists created_by uuid references auth.users (id) on delete set null;
+alter table public.items add column if not exists created_by_name text;
+
+-- Fill in a name for lists created before names were recorded.
+update public.lists l
+   set owner_name = coalesce(nullif(u.raw_user_meta_data ->> 'name', ''), u.email)
+  from auth.users u
+ where u.id = l.owner_id
+   and (l.owner_name is null or l.owner_name = '');
+
+-- ---------------------------------------------------------------------------
+-- Authorship: the database stamps who created what, from the caller's token,
+-- so a client cannot claim to be someone else.
+-- ---------------------------------------------------------------------------
+create or replace function public.stamp_item_author()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.created_by is null then
+    new.created_by := auth.uid();
+  end if;
+  if new.created_by_name is null or new.created_by_name = '' then
+    new.created_by_name := coalesce(
+      nullif(auth.jwt() -> 'user_metadata' ->> 'name', ''),
+      nullif(auth.jwt() ->> 'email', '')
+    );
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists items_stamp_author on public.items;
+create trigger items_stamp_author
+  before insert on public.items
+  for each row execute function public.stamp_item_author();
+
+create or replace function public.stamp_list_owner_name()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.owner_name is null or new.owner_name = '' then
+    new.owner_name := coalesce(
+      nullif(auth.jwt() -> 'user_metadata' ->> 'name', ''),
+      nullif(auth.jwt() ->> 'email', '')
+    );
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists lists_stamp_owner_name on public.lists;
+create trigger lists_stamp_owner_name
+  before insert on public.lists
+  for each row execute function public.stamp_list_owner_name();
 
 create table if not exists public.list_members (
   list_id    uuid not null references public.lists (id) on delete cascade,
@@ -256,6 +320,8 @@ begin
                'price', i.price,
                'position', i.position,
                'deletedAt', i.deleted_at,
+               'createdBy', i.created_by,
+               'createdByName', i.created_by_name,
                'createdAt', i.created_at
              ) order by i.position, i.created_at
            ),
@@ -276,6 +342,7 @@ begin
       'color', v_list.color,
       'currency', v_list.currency,
       'ownerId', v_list.owner_id,
+      'ownerName', v_list.owner_name,
       'role', v_link.role,
       'archivedAt', v_list.archived_at,
       'createdAt', v_list.created_at,
@@ -329,6 +396,8 @@ begin
     'price', v_item.price,
     'position', v_item.position,
     'deletedAt', v_item.deleted_at,
+    'createdBy', v_item.created_by,
+    'createdByName', v_item.created_by_name,
     'createdAt', v_item.created_at
   );
 end;

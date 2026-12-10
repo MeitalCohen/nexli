@@ -13,6 +13,7 @@ export interface SnapshotPayload {
   emoji: string
   color: ListColor
   currency: string
+  owner?: string
   items: Array<{
     t: string
     i?: string
@@ -34,6 +35,7 @@ export function buildSnapshot(list: ShoppingList, items: Item[]): SnapshotPayloa
     emoji: list.emoji,
     color: list.color,
     currency: list.currency,
+    ...(list.ownerName ? { owner: list.ownerName } : {}),
     items: items.map((item) => {
       const out: SnapshotPayload['items'][number] = { t: item.title }
       if (item.imageUrl && item.imageUrl.length <= IMAGE_BUDGET) out.i = item.imageUrl
@@ -97,6 +99,8 @@ export function snapshotToItems(payload: SnapshotPayload, listId: string): Item[
     price: raw.p ?? null,
     position: index,
     deletedAt: null,
+    createdBy: null,
+    createdByName: null,
     createdAt: new Date().toISOString(),
   }))
 }

@@ -16,6 +16,7 @@ export interface ShoppingList {
   color: ListColor
   currency: string
   ownerId: string
+  ownerName: string | null
   role: Role
   archivedAt: string | null
   createdAt: string
@@ -40,6 +41,8 @@ export interface Item {
   price: number | null
   position: number
   deletedAt: string | null
+  createdBy: string | null
+  createdByName: string | null
   createdAt: string
 }
 
@@ -47,6 +50,12 @@ export interface Member {
   email: string
   role: Exclude<Role, 'owner'>
   userId?: string | null
+}
+
+export interface Contributor {
+  id: string
+  name: string
+  count: number
 }
 
 export interface ShareLink {

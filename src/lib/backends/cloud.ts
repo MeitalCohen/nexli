@@ -37,6 +37,7 @@ interface ListRow {
   color: string | null
   currency: string | null
   archived_at: string | null
+  owner_name: string | null
   created_at: string
   updated_at: string
   items?: ItemRow[]
@@ -54,6 +55,8 @@ interface ItemRow {
   price: number | string | null
   position: number
   deleted_at: string | null
+  created_by: string | null
+  created_by_name: string | null
   created_at: string
 }
 
@@ -66,6 +69,7 @@ function mapList(row: ListRow, role: Role): ShoppingList {
     color: (row.color ?? 'clay') as ShoppingList['color'],
     currency: row.currency ?? 'USD',
     ownerId: row.owner_id,
+    ownerName: row.owner_name ?? null,
     role,
     archivedAt: row.archived_at ?? null,
     createdAt: row.created_at,
@@ -86,6 +90,8 @@ function mapItem(row: ItemRow): Item {
     price: row.price === null || row.price === undefined ? null : Number(row.price),
     position: row.position,
     deletedAt: row.deleted_at ?? null,
+    createdBy: row.created_by ?? null,
+    createdByName: row.created_by_name ?? null,
     createdAt: row.created_at,
   }
 }
@@ -144,14 +150,23 @@ export const cloudBackend: Backend = {
     if (error) fail('Could not sign you in', error)
   },
 
-  async signUp(email, password): Promise<SignUpResult> {
-    const { data, error } = await sb().auth.signUp({ email: email.trim(), password })
+  async signUp(email, password, name): Promise<SignUpResult> {
+    const { data, error } = await sb().auth.signUp({
+      email: email.trim(),
+      password,
+      options: { data: { name: name.trim() } },
+    })
     if (error) fail('Could not create your account', error)
     return { needsConfirmation: !data.session }
   },
 
   async signOut() {
     await sb().auth.signOut()
+  },
+
+  async updateProfileName(name: string) {
+    const { error } = await sb().auth.updateUser({ data: { name: name.trim() } })
+    if (error) fail('Could not save your name', error)
   },
 
   async listSummaries(): Promise<ListSummary[]> {

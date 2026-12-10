@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
-import type { ShoppingList } from '../lib/types'
-import { EmojiTile, ProgressBar } from './ui'
+import type { Contributor, ShoppingList } from '../lib/types'
+import { formatDate } from '../lib/utils'
+import { Avatar, AvatarStack, EmojiTile, ProgressBar } from './ui'
 
 export function ListHeader({
   list,
@@ -10,6 +11,7 @@ export function ListHeader({
   onSettings,
   actions,
   badge,
+  contributors = [],
 }: {
   list: ShoppingList
   total: number
@@ -18,6 +20,7 @@ export function ListHeader({
   onSettings?: () => void
   actions?: ReactNode
   badge?: ReactNode
+  contributors?: Contributor[]
 }) {
   const heading = (
     <>
@@ -63,6 +66,26 @@ export function ListHeader({
           <span className="text-line-strong">·</span>
           <span>{total - checked === 0 && total > 0 ? 'All done 🎉' : `${total - checked} left to find`}</span>
         </div>
+      </div>
+
+      <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft pt-3 text-[11.5px] text-muted">
+        <span className="flex min-w-0 items-center gap-1.5">
+          Created by
+          {list.ownerName ? (
+            <Avatar name={list.ownerName} size={22} />
+          ) : (
+            <span className="text-ink-2">someone</span>
+          )}
+          <span className="text-line-strong">·</span>
+          {formatDate(list.createdAt)}
+        </span>
+
+        {contributors.length ? (
+          <span className="flex items-center gap-2">
+            <AvatarStack people={contributors} />
+            <span>{contributors.length === 1 ? '1 contributor' : `${contributors.length} contributors`}</span>
+          </span>
+        ) : null}
       </div>
     </section>
   )
