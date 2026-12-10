@@ -15,11 +15,68 @@ import type {
   ShareLink,
   ShoppingList,
 } from '../types'
+import { clearShareSession, getShareSession, setShareSession } from '../share-session'
 import { isPurgeable, uid } from '../utils'
 
 function sb() {
   if (!supabase) throw new Error('Supabase is not configured.')
   return supabase
+}
+
+interface SharePayload {
+  role: Role
+  list: ShoppingList
+  items: Item[]
+  session?: string
+}
+
+const shareReads = new Map<string, Promise<SharePayload | null>>()
+
+function shareSession(token: string): string {
+  const session = getShareSession(token)
+  if (!session) throw new Error('This link has already been used — ask the owner for a new one.')
+  return session
+}
+
+/**
+ * One-time links are redeemed for a session key. Reloading the page (or a
+ * second tab) uses that session, so the opener keeps access while the link
+ * itself stays spent.
+ */
+async function readShare(token: string): Promise<SharePayload | null> {
+  const existing = getShareSession(token)
+  if (existing) {
+    const { data, error } = await sb().rpc('share_read_session', { p_session: existing })
+    if (error) fail('Could not open that shared list', error)
+    if (!data) {
+      clearShareSession(token)
+      return null
+    }
+    return data as SharePayload
+  }
+
+  // React StrictMode and quick reloads can fire two reads at once; only one
+  // may redeem the link.
+  let pending = shareReads.get(token)
+  if (!pending) {
+    pending = (async () => {
+      const { data, error } = await sb().rpc('share_read', { p_token: token })
+      if (error) {
+        const message = String(error.message ?? '')
+        throw new Error(
+          message.includes('already been opened')
+            ? 'This one-time link has already been used.'
+            : message || 'Could not open that shared list.',
+        )
+      }
+      const payload = data as SharePayload | null
+      if (payload?.session) setShareSession(token, payload.session)
+      return payload
+    })()
+    shareReads.set(token, pending)
+    void pending.finally(() => shareReads.delete(token)).catch(() => {})
+  }
+  return pending
 }
 
 function fail(message: string, error: unknown): never {
@@ -220,11 +277,8 @@ export const cloudBackend: Backend = {
 
   async loadList(scope: Scope): Promise<LoadedList | null> {
     if (scope.kind === 'share') {
-      const { data, error } = await sb().rpc('share_read', { p_token: scope.token })
-      if (error) fail('Could not open that shared list', error)
-      if (!data) return null
-      const payload = data as { role: Role; list: ShoppingList; items: Item[] }
-      if (!payload.list) return null
+      const payload = await readShare(scope.token)
+      if (!payload?.list) return null
       return {
         list: { ...payload.list, role: payload.role },
         items: [...(payload.items ?? [])].sort((a, b) => a.position - b.position),
@@ -286,7 +340,7 @@ export const cloudBackend: Backend = {
   async updateList(scope: Scope, patch: ListPatch): Promise<void> {
     if (scope.kind === 'share') {
       const { error } = await sb().rpc('share_list_update', {
-        p_token: scope.token,
+        p_session: shareSession(scope.token),
         p_patch: listPatchToRow(patch),
       })
       if (error) fail('Could not update the list', error)
@@ -304,7 +358,7 @@ export const cloudBackend: Backend = {
   async addItem(scope: Scope, input: NewItem): Promise<Item> {
     if (scope.kind === 'share') {
       const { data, error } = await sb().rpc('share_item_add', {
-        p_token: scope.token,
+        p_session: shareSession(scope.token),
         p_item: {
           title: input.title.trim(),
           image_url: input.imageUrl ?? null,
@@ -352,7 +406,7 @@ export const cloudBackend: Backend = {
   async updateItem(scope: Scope, itemId: string, patch: ItemPatch): Promise<void> {
     if (scope.kind === 'share') {
       const { error } = await sb().rpc('share_item_update', {
-        p_token: scope.token,
+        p_session: shareSession(scope.token),
         p_item_id: itemId,
         p_patch: itemPatchToRow(patch),
       })
@@ -365,7 +419,10 @@ export const cloudBackend: Backend = {
 
   async deleteItem(scope: Scope, itemId: string): Promise<void> {
     if (scope.kind === 'share') {
-      const { error } = await sb().rpc('share_item_delete', { p_token: scope.token, p_item_id: itemId })
+      const { error } = await sb().rpc('share_item_delete', {
+        p_session: shareSession(scope.token),
+        p_item_id: itemId,
+      })
       if (error) fail('Could not remove that item', error)
       return
     }
@@ -375,7 +432,10 @@ export const cloudBackend: Backend = {
 
   async reorderItems(scope: Scope, orderedIds: string[]): Promise<void> {
     if (scope.kind === 'share') {
-      const { error } = await sb().rpc('share_reorder', { p_token: scope.token, p_ids: orderedIds })
+      const { error } = await sb().rpc('share_reorder', {
+        p_session: shareSession(scope.token),
+        p_ids: orderedIds,
+      })
       if (error) fail('Could not reorder the items', error)
       return
     }
@@ -429,11 +489,17 @@ export const cloudBackend: Backend = {
   async getShareLink(listId: string): Promise<ShareLink | null> {
     const { data, error } = await sb()
       .from('share_links')
-      .select('token, role')
+      .select('token, role, used_at')
       .eq('list_id', listId)
       .maybeSingle()
     if (error) return null
-    return data ? { token: data.token as string, role: data.role as ShareLink['role'] } : null
+    return data
+      ? {
+          token: data.token as string,
+          role: data.role as ShareLink['role'],
+          usedAt: (data.used_at as string | null) ?? null,
+        }
+      : null
   },
 
   async setShareLink(listId, role, enabled) {
@@ -445,10 +511,30 @@ export const cloudBackend: Backend = {
     const { data, error } = await sb()
       .from('share_links')
       .upsert({ list_id: listId, role }, { onConflict: 'list_id' })
-      .select('token, role')
+      .select('token, role, used_at')
       .single()
     if (error) fail('Could not create the link', error)
-    return { token: data.token as string, role: data.role as ShareLink['role'] }
+    return {
+      token: data.token as string,
+      role: data.role as ShareLink['role'],
+      usedAt: (data.used_at as string | null) ?? null,
+    }
+  },
+
+  async rotateShareLink(listId: string, role: ShareLink['role']): Promise<ShareLink> {
+    const { error: deleteError } = await sb().from('share_links').delete().eq('list_id', listId)
+    if (deleteError) fail('Could not replace the link', deleteError)
+    const { data, error } = await sb()
+      .from('share_links')
+      .insert({ list_id: listId, role })
+      .select('token, role, used_at')
+      .single()
+    if (error) fail('Could not create a new link', error)
+    return {
+      token: data.token as string,
+      role: data.role as ShareLink['role'],
+      usedAt: (data.used_at as string | null) ?? null,
+    }
   },
 
   async uploadImage(file: File): Promise<string> {

@@ -12,6 +12,18 @@ begin
 end;
 $$;
 
+create or replace function public.expect_fail(statement text, msg text)
+returns void language plpgsql as $$
+begin
+  begin
+    execute statement;
+  exception when others then
+    return;
+  end;
+  raise exception 'FAIL: %', msg;
+end;
+$$;
+
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'owner@test.dev'),
   ('22222222-2222-4222-8222-222222222222', 'friend@test.dev'),
@@ -159,7 +171,7 @@ set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
 set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
 
 -- --------------------------------------------------------------------------
--- Public share link, view only
+-- Public share link: redeemable once, view only
 -- --------------------------------------------------------------------------
 reset role;
 set role authenticated;
@@ -173,27 +185,44 @@ set request.jwt.claim.sub = '';
 set request.jwt.claims = '{"role":"anon"}';
 
 select public.expect((select count(*) from public.lists) = 0, 'anon has no direct table access');
-
-select public.expect((public.share_read('33333333-3333-4333-8333-333333333333') ->> 'role') = 'viewer', 'share_read reports the link role');
 select public.expect(
-  (public.share_read('33333333-3333-4333-8333-333333333333') -> 'list' ->> 'ownerName') = 'Nimrod Vein',
+  (select used_at from public.share_links where token = '33333333-3333-4333-8333-333333333333') is null,
+  'a fresh link starts unused'
+);
+
+-- First open: the link is redeemed and a session comes back.
+select public.share_read('33333333-3333-4333-8333-333333333333')::text as share_body \gset
+select public.expect((:'share_body'::jsonb ->> 'role') = 'viewer', 'share_read reports the link role');
+select public.expect(
+  (:'share_body'::jsonb -> 'list' ->> 'ownerName') = 'Nimrod Vein',
   'share_read exposes who created the list'
 );
-select public.expect(jsonb_array_length(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') = 3, 'share_read returns items in order');
-select public.expect((public.share_read('99999999-9999-4999-8999-999999999999') is null), 'unknown token returns null');
+select public.expect(jsonb_array_length(:'share_body'::jsonb -> 'items') = 3, 'share_read returns items in order');
+select (:'share_body'::jsonb ->> 'session') as share_session \gset
+select public.expect((:'share_session') is not null, 'opening the link hands back a session');
 
-do $$
-begin
-  begin
-    perform public.share_item_add('33333333-3333-4333-8333-333333333333', '{"title":"Nope"}'::jsonb);
-    raise exception 'FAIL: view-only link wrote an item';
-  exception when insufficient_privilege then null;
-  end;
-end;
-$$;
+-- The link itself is now spent.
+select public.expect_fail(
+  format('select public.share_read(%L)', '33333333-3333-4333-8333-333333333333'),
+  'a one-time link cannot be opened twice'
+);
+select public.expect(
+  public.share_read('99999999-9999-4999-8999-999999999999') is null,
+  'unknown token returns null'
+);
+
+-- The session can read, but a viewer cannot write.
+select public.expect(
+  jsonb_array_length(public.share_read_session(:'share_session') -> 'items') = 3,
+  'the session keeps the list readable'
+);
+select public.expect_fail(
+  format('select public.share_item_add(%L, %L::jsonb)', :'share_session', '{"title":"Nope"}'),
+  'view-only link wrote an item'
+);
 
 -- --------------------------------------------------------------------------
--- Link upgraded to editor: full CRUD + reorder
+-- Link upgraded to editor: full CRUD + reorder through the session
 -- --------------------------------------------------------------------------
 reset role;
 set role authenticated;
@@ -205,55 +234,45 @@ set role anon;
 set request.jwt.claim.sub = '';
 set request.jwt.claims = '{"role":"anon"}';
 
-do $$
-declare
-  added jsonb;
-begin
-  added := public.share_item_add('33333333-3333-4333-8333-333333333333', '{"title":"Codenames","note":"party game"}'::jsonb);
-  if added ->> 'title' is distinct from 'Codenames' then
-    raise exception 'FAIL: editor link adds an item';
-  end if;
-  if added ->> 'createdBy' is not null then
-    raise exception 'FAIL: anonymous contributors are not attributed';
-  end if;
-end;
-$$;
+select public.share_item_add(:'share_session', '{"title":"Codenames","note":"party game"}'::jsonb)::text as added \gset
+select public.expect((:'added'::jsonb ->> 'title') = 'Codenames', 'editor link adds an item');
+select public.expect((:'added'::jsonb ->> 'createdBy') is null, 'anonymous contributors are not attributed');
 
 select public.share_item_update(
-  '33333333-3333-4333-8333-333333333333',
+  :'share_session',
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
   '{"checked":true,"store":"The Puzzle Shop","price":44.9,"currency":"ILS","purchased_at":"2025-11-14"}'::jsonb
 );
 
 select public.expect(
-  (select public.share_read('33333333-3333-4333-8333-333333333333') -> 'items' -> 0 ->> 'store') = 'The Puzzle Shop',
-  'purchase details are saved through the link'
+  (select public.share_read_session(:'share_session') -> 'items' -> 0 ->> 'store') = 'The Puzzle Shop',
+  'purchase details are saved through the session'
 );
 select public.expect(
-  (select public.share_read('33333333-3333-4333-8333-333333333333') -> 'items' -> 0 ->> 'price')::numeric = 44.9,
-  'price is saved through the link'
+  (select public.share_read_session(:'share_session') -> 'items' -> 0 ->> 'price')::numeric = 44.9,
+  'price is saved through the session'
 );
 select public.expect(
-  (select public.share_read('33333333-3333-4333-8333-333333333333') -> 'items' -> 0 ->> 'purchasedAt') = '2025-11-14',
+  (select public.share_read_session(:'share_session') -> 'items' -> 0 ->> 'purchasedAt') = '2025-11-14',
   'purchase date round-trips as YYYY-MM-DD'
 );
 select public.expect(
-  (select public.share_read('33333333-3333-4333-8333-333333333333') -> 'items' -> 0 ->> 'currency') = 'ILS',
+  (select public.share_read_session(:'share_session') -> 'items' -> 0 ->> 'currency') = 'ILS',
   'item currency round-trips through the link'
 );
 
 select public.share_reorder(
-  '33333333-3333-4333-8333-333333333333',
+  :'share_session',
   array['bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1']::uuid[]
 );
 select public.expect(
-  (select public.share_read('33333333-3333-4333-8333-333333333333') -> 'items' -> 0 ->> 'id') = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
+  (select public.share_read_session(:'share_session') -> 'items' -> 0 ->> 'id') = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
   'reorder through the link works'
 );
 
-select public.share_item_delete('33333333-3333-4333-8333-333333333333', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2');
+select public.share_item_delete(:'share_session', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2');
 select public.expect(
-  jsonb_array_length(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') = 3,
+  jsonb_array_length(public.share_read_session(:'share_session') -> 'items') = 3,
   'delete through the link works'
 );
 
@@ -261,21 +280,21 @@ select public.expect(
 -- Deleted items linger (crossed out) for 30 days, then disappear
 -- --------------------------------------------------------------------------
 select public.share_item_update(
-  '33333333-3333-4333-8333-333333333333',
+  :'share_session',
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
   jsonb_build_object('deleted_at', now() - interval '1 day')
 );
 
 select public.expect(
   exists (
-    select 1 from jsonb_array_elements(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') e
+    select 1 from jsonb_array_elements(public.share_read_session(:'share_session') -> 'items') e
     where e ->> 'id' = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3' and e ->> 'deletedAt' is not null
   ),
   'soft-deleted items stay on the list'
 );
 
 select public.expect(
-  jsonb_array_length(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') = 3,
+  jsonb_array_length(public.share_read_session(:'share_session') -> 'items') = 3,
   'soft delete does not remove the row'
 );
 
@@ -291,7 +310,7 @@ set role anon;
 set request.jwt.claim.sub = '';
 select public.expect(
   not exists (
-    select 1 from jsonb_array_elements(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') e
+    select 1 from jsonb_array_elements(public.share_read_session(:'share_session') -> 'items') e
     where e ->> 'id' = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3'
   ),
   'items older than 30 days are hidden from shares'
@@ -299,13 +318,13 @@ select public.expect(
 
 -- Restore through the link
 select public.share_item_update(
-  '33333333-3333-4333-8333-333333333333',
+  :'share_session',
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
   '{"deleted_at":null}'::jsonb
 );
 select public.expect(
   exists (
-    select 1 from jsonb_array_elements(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') e
+    select 1 from jsonb_array_elements(public.share_read_session(:'share_session') -> 'items') e
     where e ->> 'id' = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3' and e ->> 'deletedAt' is null
   ),
   'restoring brings the item back'
@@ -322,7 +341,7 @@ select public.expect(
 );
 
 -- --------------------------------------------------------------------------
--- Turning the link off really revokes it
+-- Turning the link off revokes the session too
 -- --------------------------------------------------------------------------
 reset role;
 set role authenticated;
@@ -332,7 +351,10 @@ delete from public.share_links where token = '33333333-3333-4333-8333-3333333333
 
 set role anon;
 set request.jwt.claim.sub = '';
-select public.expect((public.share_read('33333333-3333-4333-8333-333333333333') is null), 'revoked link stops working');
+select public.expect(
+  public.share_read_session(:'share_session') is null,
+  'revoking the link ends the session'
+);
 
 reset role;
 \echo 'SQL checks passed'

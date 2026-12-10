@@ -1,8 +1,21 @@
 import { useEffect, useState } from 'react'
-import { Check, Copy, ExternalLink, Link2, Loader2, Mail, MessageCircle, ShieldCheck, Trash2, UserPlus } from 'lucide-react'
+import {
+  Check,
+  Clock,
+  Copy,
+  ExternalLink,
+  Link2,
+  Loader2,
+  Mail,
+  MessageCircle,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+} from 'lucide-react'
 import type { Item, Member, ShareLink, ShoppingList } from '../lib/types'
 import { buildSnapshot, encodeSnapshot, snapshotUrl } from '../lib/snapshot'
-import { isEmail } from '../lib/utils'
+import { formatDate, isEmail } from '../lib/utils'
 import { useApp } from '../state/AppContext'
 import { Avatar, Modal, Segmented, Switch } from './ui'
 
@@ -117,6 +130,21 @@ export function ShareDialog({
     }
   }
 
+  async function rotateLink() {
+    if (!link || working) return
+    setWorking(true)
+    try {
+      const next = await backend.rotateShareLink(list.id, link.role)
+      setLink(next)
+      setCopied(null)
+      notify('A fresh one-time link is ready.')
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not create a new link.', 'error')
+    } finally {
+      setWorking(false)
+    }
+  }
+
   async function toggleLink(enabled: boolean) {
     if (working) return
     setWorking(true)
@@ -188,12 +216,16 @@ export function ShareDialog({
       open={open}
       onClose={onClose}
       title={`Share “${list.title}”`}
-      subtitle="Send a link, or bring someone in to help."
+      subtitle={
+        mode === 'cloud'
+          ? 'Send a one-time link, or bring someone in to help.'
+          : 'Send a read-only copy, or bring someone in to help.'
+      }
       size="md"
       footer={
         <>
           <p className="hidden text-[11.5px] text-muted sm:block">
-            {mode === 'cloud' ? 'Links work without an account.' : 'Demo mode: the link carries a copy of the list.'}
+            {mode === 'cloud' ? 'One-time links work without an account.' : 'Demo mode: the link carries a copy of the list.'}
           </p>
           <button type="button" className="btn btn-secondary btn-sm px-4" onClick={onClose}>
             Done
@@ -217,17 +249,19 @@ export function ShareDialog({
                   <Link2 size={15} />
                 </span>
                 <div>
-                  <p className="text-[13.5px] font-medium text-ink">Anyone with the link</p>
+                  <p className="text-[13.5px] font-medium text-ink">One-time link</p>
                   <p className="mt-0.5 text-[12px] leading-relaxed text-muted">
                     {link
-                      ? link.role === 'editor'
-                        ? 'Can add, tick off and edit everything.'
-                        : 'Can read the list and see what is bought.'
-                      : 'Turn on to let anyone open this list — no account needed.'}
+                      ? link.usedAt
+                        ? 'This link has been opened, so it can no longer be used.'
+                        : link.role === 'editor'
+                          ? 'Can add, tick off and edit everything — for one open.'
+                          : 'Can read the list and see what is bought — for one open.'
+                      : 'Turn on to create a link that works once, without an account.'}
                   </p>
                 </div>
               </div>
-              <Switch checked={Boolean(link)} onChange={(next) => void toggleLink(next)} label="Public link" />
+              <Switch checked={Boolean(link)} onChange={(next) => void toggleLink(next)} label="One-time link" />
             </div>
 
             {link ? (
@@ -241,45 +275,70 @@ export function ShareDialog({
                     { value: 'editor', label: 'Can edit' },
                   ]}
                 />
-                <div className="flex items-center gap-2 rounded-xl border border-line bg-paper/60 p-1 pl-3">
-                  <Link2 size={14} className="shrink-0 text-muted" />
-                  <input
-                    readOnly
-                    value={url}
-                    onFocus={(event) => event.currentTarget.select()}
-                    className="min-w-0 flex-1 bg-transparent py-1.5 text-[12.5px] text-ink-2 outline-none"
-                    aria-label="Share link"
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm shrink-0"
-                    onClick={() => void handleCopy('link')}
-                  >
-                    {copied === 'link' ? <Check size={13} className="text-sage" /> : <Copy size={13} />}
-                    {copied === 'link' ? 'Copied' : 'Copy'}
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn btn-secondary btn-sm flex-1"
-                  >
-                    <MessageCircle size={13} className="text-[#25D366]" />
-                    WhatsApp
-                  </a>
-                  <a
-                    href={`mailto:?subject=${encodeURIComponent(`Tally list: ${list.title}`)}&body=${encodeURIComponent(shareText)}`}
-                    className="btn btn-secondary btn-sm flex-1"
-                  >
-                    <Mail size={13} />
-                    Email
-                  </a>
-                  <a href={url} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm px-2.5" aria-label="Open link">
-                    <ExternalLink size={13} />
-                  </a>
-                </div>
+
+                {link.usedAt ? (
+                  <div className="rounded-xl border border-amber/30 bg-amber-soft/50 p-3">
+                    <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-amber-ink">
+                      <Clock size={13} />
+                      Opened and expired
+                    </p>
+                    <p className="mt-1 text-[11.5px] leading-relaxed text-amber-ink/85">
+                      Opened {formatDate(link.usedAt)}. The person who opened it keeps access in their browser —
+                      create a new link if someone else needs the list.
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm mt-2.5"
+                      onClick={() => void rotateLink()}
+                      disabled={working}
+                    >
+                      <RefreshCw size={13} />
+                      Create a new link
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-2 rounded-xl border border-line bg-paper/60 p-1 pl-3">
+                      <Link2 size={14} className="shrink-0 text-muted" />
+                      <input
+                        readOnly
+                        value={url}
+                        onFocus={(event) => event.currentTarget.select()}
+                        className="min-w-0 flex-1 bg-transparent py-1.5 text-[12.5px] text-ink-2 outline-none"
+                        aria-label="Share link"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm shrink-0"
+                        onClick={() => void handleCopy('link')}
+                      >
+                        {copied === 'link' ? <Check size={13} className="text-sage" /> : <Copy size={13} />}
+                        {copied === 'link' ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-muted">
+                      This link can be opened once. As soon as someone opens it, it expires — only they keep access.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <a
+                        href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-secondary btn-sm flex-1"
+                      >
+                        <MessageCircle size={13} className="text-[#25D366]" />
+                        WhatsApp
+                      </a>
+                      <a
+                        href={`mailto:?subject=${encodeURIComponent(`Tally list: ${list.title}`)}&body=${encodeURIComponent(shareText)}`}
+                        className="btn btn-secondary btn-sm flex-1"
+                      >
+                        <Mail size={13} />
+                        Email
+                      </a>
+                    </div>
+                  </>
+                )}
               </div>
             ) : null}
           </section>
@@ -293,8 +352,9 @@ export function ShareDialog({
                 A read-only copy, in the link itself
               </p>
               <p className="mt-1 text-[12px] leading-relaxed text-amber-ink/85">
-                This demo keeps lists in your browser. The link below carries a snapshot of the list, so anyone can open
-                it — and import it as their own. Live editing together needs the cloud version.
+                This demo keeps lists in your browser. The link below carries a snapshot, so anyone can open it and
+                import it as their own — as many times as they like. One-time links and live editing need the cloud
+                version.
               </p>
             </div>
 

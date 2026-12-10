@@ -170,7 +170,9 @@ export function SharePage({ token }: { token: string }) {
         </span>
         <h1 className="mt-4 text-[26px]">This link is not active</h1>
         <p className="mt-2 text-[13.5px] leading-relaxed text-muted">
-          {status === 'error' ? error : 'The owner may have turned sharing off, or the link was copied incompletely.'}
+          {status === 'error'
+            ? error
+            : 'It may have been opened already, turned off by the owner, or copied incompletely.'}
         </p>
         <a href="#/" className="btn btn-secondary btn-md mt-5">
           Go to Tally

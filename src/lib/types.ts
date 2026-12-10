@@ -62,6 +62,7 @@ export interface Contributor {
 export interface ShareLink {
   token: string
   role: Exclude<Role, 'owner'>
+  usedAt: string | null
 }
 
 /** A list plus its items, as loaded by any page. */

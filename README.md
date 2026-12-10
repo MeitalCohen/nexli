@@ -25,8 +25,8 @@ account. Arrange them however you like; Tally keeps count.
 - **Light and dark** — follows your system by default, with a one-tap toggle in the top bar.
 - **Who made it, and when** — every list records its creator and creation date, and shows
   the people who contributed as initials (`Meital Cohen` → **MC**, `Nimrod Vein` → **NV**).
-- **Share outside the app** — a link, WhatsApp, or email. Links can be **view only** or
-  **can edit**, and can be switched off again.
+- **Share outside the app** — a one-time link, WhatsApp, or email. Links can be **view
+  only** or **can edit**, expire after the first open, and can be switched off again.
 - **Invite people by email** — they get access the moment they sign in with that address.
 - **Works offline / without any setup** — with no backend configured it runs in demo mode
   and saves everything in your browser. Sharing then packs a read-only snapshot into the
@@ -161,11 +161,17 @@ Archiving is an owner action, so shared lists can't be archived by an editor by 
 | WhatsApp / email | prefilled text with the link | same |
 | Can view / can edit | read-only copy only | both |
 | Invite by email | — | yes |
-| Turn sharing off | — (old links are copies) | yes, deletes the token |
+| Turn sharing off | — (old links are copies) | yes, deletes the token and ends the session |
+
+Cloud links are **one-time**. The first browser to open one redeems it: the link is spent
+immediately, and the opener keeps a session (stored on their device) so a reload or a
+second tab still works. If someone else needs the list, press **Create a new link** in the
+share dialog — the old link and its session stop working. Turning sharing off revokes
+everything.
 
 Snapshot links are compressed (`deflate-raw` + base64url) and carry a copy of the items, so
-the recipient sees the list without any account. They can import it as their own list. That
-is also the only truly zero-backend way to share.
+the recipient sees the list without any account. They can import it as their own list, and
+they can be opened more than once — one-time links need the cloud version.
 
 ## Deploy for free
 

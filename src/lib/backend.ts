@@ -56,6 +56,8 @@ export interface Backend {
   removeMember(listId: string, email: string): Promise<void>
   getShareLink(listId: string): Promise<ShareLink | null>
   setShareLink(listId: string, role: ShareLink['role'], enabled: boolean): Promise<ShareLink | null>
+  /** Replace a spent link with a fresh, unused token. */
+  rotateShareLink(listId: string, role: ShareLink['role']): Promise<ShareLink>
 
   uploadImage(file: File): Promise<string>
   subscribeItems(listId: string, onChange: () => void): () => void

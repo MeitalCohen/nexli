@@ -128,10 +128,12 @@ create table if not exists public.list_order (
 create index if not exists list_order_user_idx on public.list_order (user_id, position);
 
 create table if not exists public.share_links (
-  token      uuid primary key default gen_random_uuid(),
-  list_id    uuid not null unique references public.lists (id) on delete cascade,
-  role       text not null default 'viewer' check (role in ('viewer', 'editor')),
-  created_at timestamptz not null default now()
+  token         uuid primary key default gen_random_uuid(),
+  list_id       uuid not null unique references public.lists (id) on delete cascade,
+  role          text not null default 'viewer' check (role in ('viewer', 'editor')),
+  used_at       timestamptz,
+  session_token uuid,
+  created_at    timestamptz not null default now()
 );
 
 -- ---------------------------------------------------------------------------
@@ -291,20 +293,113 @@ create policy share_links_owner on public.share_links
   for all to authenticated using (public.owns_list(list_id)) with check (public.owns_list(list_id));
 
 -- ===========================================================================
---  Public share links
---  A visitor without an account only ever touches the database through these
---  SECURITY DEFINER functions, and only with a valid token. The token decides
---  whether they can read or also write. No table is exposed to `anon`.
+--  Public share links — one-time
+--
+--  A link can be redeemed exactly once. Opening it swaps the token for a
+--  session key that the opener's browser keeps; the link itself will never
+--  open again. The session keeps working until the owner rotates or revokes
+--  the link. No table is ever exposed to `anon` — only these functions.
 -- ===========================================================================
-create or replace function public.share_role_for(p_token uuid)
-returns text
+alter table public.share_links add column if not exists used_at timestamptz;
+alter table public.share_links add column if not exists session_token uuid;
+create unique index if not exists share_links_session_idx
+  on public.share_links (session_token) where session_token is not null;
+
+-- The mutating functions now take the session key instead of the spent token.
+drop function if exists public.share_role_for(uuid);
+drop function if exists public.share_item_add(uuid, jsonb);
+drop function if exists public.share_item_update(uuid, uuid, jsonb);
+drop function if exists public.share_item_delete(uuid, uuid);
+drop function if exists public.share_reorder(uuid, uuid[]);
+drop function if exists public.share_list_update(uuid, jsonb);
+
+create or replace function public.share_payload(p_list uuid, p_role text, p_session uuid)
+returns jsonb
 language sql
 stable
 security definer
 set search_path = public, pg_temp
-as $$ select role from public.share_links where token = p_token; $$;
+as $$
+  select jsonb_build_object(
+    'role', p_role,
+    'session', p_session,
+    'list', (
+      select jsonb_build_object(
+        'id', l.id,
+        'title', l.title,
+        'subject', l.subject,
+        'emoji', l.emoji,
+        'color', l.color,
+        'currency', l.currency,
+        'ownerId', l.owner_id,
+        'ownerName', l.owner_name,
+        'role', p_role,
+        'archivedAt', l.archived_at,
+        'createdAt', l.created_at,
+        'updatedAt', l.updated_at
+      )
+      from public.lists l
+      where l.id = p_list
+    ),
+    'items', (
+      select coalesce(
+        jsonb_agg(
+          jsonb_build_object(
+            'id', i.id,
+            'listId', i.list_id,
+            'title', i.title,
+            'imageUrl', i.image_url,
+            'note', i.note,
+            'checked', i.checked,
+            'store', i.store,
+            'purchasedAt', to_char(i.purchased_at, 'YYYY-MM-DD'),
+            'price', i.price,
+            'currency', i.currency,
+            'position', i.position,
+            'deletedAt', i.deleted_at,
+            'createdBy', i.created_by,
+            'createdByName', i.created_by_name,
+            'createdAt', i.created_at
+          )
+          order by i.position, i.created_at
+        ),
+        '[]'::jsonb
+      )
+      from public.items i
+      where i.list_id = p_list
+        and (i.deleted_at is null or i.deleted_at > now() - interval '30 days')
+    )
+  );
+$$;
 
+-- Redeem the link. Returns the list and a session key; the link is spent.
 create or replace function public.share_read(p_token uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_link public.share_links;
+begin
+  select * into v_link from public.share_links where token = p_token;
+  if not found then return null; end if;
+
+  if v_link.used_at is not null then
+    raise exception 'This link has already been opened' using errcode = '42501';
+  end if;
+
+  update public.share_links
+     set used_at = now(), session_token = gen_random_uuid()
+   where token = p_token
+  returning * into v_link;
+
+  return public.share_payload(v_link.list_id, v_link.role, v_link.session_token);
+end;
+$$;
+
+-- Coming back to the page (reload, another tab) uses the session, not the link.
+create or replace function public.share_read_session(p_session uuid)
 returns jsonb
 language plpgsql
 stable
@@ -312,65 +407,15 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_link  public.share_links;
-  v_list  public.lists;
-  v_items jsonb;
+  v_link public.share_links;
 begin
-  select * into v_link from public.share_links where token = p_token;
+  select * into v_link from public.share_links where session_token = p_session;
   if not found then return null; end if;
-
-  select * into v_list from public.lists where id = v_link.list_id;
-  if not found then return null; end if;
-
-  select coalesce(
-           jsonb_agg(
-             jsonb_build_object(
-               'id', i.id,
-               'listId', i.list_id,
-               'title', i.title,
-               'imageUrl', i.image_url,
-               'note', i.note,
-               'checked', i.checked,
-               'store', i.store,
-               'purchasedAt', to_char(i.purchased_at, 'YYYY-MM-DD'),
-               'price', i.price,
-               'currency', i.currency,
-               'position', i.position,
-               'deletedAt', i.deleted_at,
-               'createdBy', i.created_by,
-               'createdByName', i.created_by_name,
-               'createdAt', i.created_at
-             ) order by i.position, i.created_at
-           ),
-           '[]'::jsonb
-         )
-    into v_items
-    from public.items i
-   where i.list_id = v_link.list_id
-     and (i.deleted_at is null or i.deleted_at > now() - interval '30 days');
-
-  return jsonb_build_object(
-    'role', v_link.role,
-    'list', jsonb_build_object(
-      'id', v_list.id,
-      'title', v_list.title,
-      'subject', v_list.subject,
-      'emoji', v_list.emoji,
-      'color', v_list.color,
-      'currency', v_list.currency,
-      'ownerId', v_list.owner_id,
-      'ownerName', v_list.owner_name,
-      'role', v_link.role,
-      'archivedAt', v_list.archived_at,
-      'createdAt', v_list.created_at,
-      'updatedAt', v_list.updated_at
-    ),
-    'items', v_items
-  );
+  return public.share_payload(v_link.list_id, v_link.role, v_link.session_token);
 end;
 $$;
 
-create or replace function public.share_item_add(p_token uuid, p_item jsonb)
+create or replace function public.share_item_add(p_session uuid, p_item jsonb)
 returns jsonb
 language plpgsql
 security definer
@@ -381,7 +426,7 @@ declare
   v_item public.items;
   v_pos  integer;
 begin
-  select * into v_link from public.share_links where token = p_token;
+  select * into v_link from public.share_links where session_token = p_session;
   if not found then raise exception 'This link is no longer active' using errcode = '42501'; end if;
   if v_link.role <> 'editor' then raise exception 'This list is view only' using errcode = '42501'; end if;
 
@@ -422,7 +467,7 @@ begin
 end;
 $$;
 
-create or replace function public.share_item_update(p_token uuid, p_item_id uuid, p_patch jsonb)
+create or replace function public.share_item_update(p_session uuid, p_item_id uuid, p_patch jsonb)
 returns void
 language plpgsql
 security definer
@@ -431,7 +476,7 @@ as $$
 declare
   v_link public.share_links;
 begin
-  select * into v_link from public.share_links where token = p_token;
+  select * into v_link from public.share_links where session_token = p_session;
   if not found then raise exception 'This link is no longer active' using errcode = '42501'; end if;
   if v_link.role <> 'editor' then raise exception 'This list is view only' using errcode = '42501'; end if;
 
@@ -449,7 +494,7 @@ begin
 end;
 $$;
 
-create or replace function public.share_item_delete(p_token uuid, p_item_id uuid)
+create or replace function public.share_item_delete(p_session uuid, p_item_id uuid)
 returns void
 language plpgsql
 security definer
@@ -458,7 +503,7 @@ as $$
 declare
   v_link public.share_links;
 begin
-  select * into v_link from public.share_links where token = p_token;
+  select * into v_link from public.share_links where session_token = p_session;
   if not found then raise exception 'This link is no longer active' using errcode = '42501'; end if;
   if v_link.role <> 'editor' then raise exception 'This list is view only' using errcode = '42501'; end if;
 
@@ -466,7 +511,7 @@ begin
 end;
 $$;
 
-create or replace function public.share_reorder(p_token uuid, p_ids uuid[])
+create or replace function public.share_reorder(p_session uuid, p_ids uuid[])
 returns void
 language plpgsql
 security definer
@@ -475,7 +520,7 @@ as $$
 declare
   v_link public.share_links;
 begin
-  select * into v_link from public.share_links where token = p_token;
+  select * into v_link from public.share_links where session_token = p_session;
   if not found then raise exception 'This link is no longer active' using errcode = '42501'; end if;
   if v_link.role <> 'editor' then raise exception 'This list is view only' using errcode = '42501'; end if;
 
@@ -487,7 +532,7 @@ begin
 end;
 $$;
 
-create or replace function public.share_list_update(p_token uuid, p_patch jsonb)
+create or replace function public.share_list_update(p_session uuid, p_patch jsonb)
 returns void
 language plpgsql
 security definer
@@ -496,7 +541,7 @@ as $$
 declare
   v_link public.share_links;
 begin
-  select * into v_link from public.share_links where token = p_token;
+  select * into v_link from public.share_links where session_token = p_session;
   if not found then raise exception 'This link is no longer active' using errcode = '42501'; end if;
   if v_link.role <> 'editor' then raise exception 'This list is view only' using errcode = '42501'; end if;
 
@@ -510,7 +555,9 @@ begin
 end;
 $$;
 
+revoke all on function public.share_payload(uuid, text, uuid) from public;
 revoke all on function public.share_read(uuid) from public;
+revoke all on function public.share_read_session(uuid) from public;
 revoke all on function public.share_item_add(uuid, jsonb) from public;
 revoke all on function public.share_item_update(uuid, uuid, jsonb) from public;
 revoke all on function public.share_item_delete(uuid, uuid) from public;
@@ -518,6 +565,7 @@ revoke all on function public.share_reorder(uuid, uuid[]) from public;
 revoke all on function public.share_list_update(uuid, jsonb) from public;
 
 grant execute on function public.share_read(uuid) to anon, authenticated;
+grant execute on function public.share_read_session(uuid) to anon, authenticated;
 grant execute on function public.share_item_add(uuid, jsonb) to anon, authenticated;
 grant execute on function public.share_item_update(uuid, uuid, jsonb) to anon, authenticated;
 grant execute on function public.share_item_delete(uuid, uuid) to anon, authenticated;

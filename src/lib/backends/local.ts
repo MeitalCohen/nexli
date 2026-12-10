@@ -350,6 +350,9 @@ export const localBackend: Backend = {
   async setShareLink(): Promise<ShareLink | null> {
     throw new Error('Share links need the cloud version.')
   },
+  async rotateShareLink(): Promise<ShareLink> {
+    throw new Error('Share links need the cloud version.')
+  },
 
   async uploadImage(file: File): Promise<string> {
     return blobToDataUrl(await compressImage(file))
