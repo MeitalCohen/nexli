@@ -1,4 +1,4 @@
-import { ArrowUpRight, MoreHorizontal, PencilLine, Trash2 } from 'lucide-react'
+import { ArrowUpRight, LogOut, MoreHorizontal, PencilLine, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { ListSummary } from '../lib/types'
 import { colorTheme } from '../lib/utils'
@@ -8,15 +8,18 @@ import { EmojiTile, Menu, ProgressBar } from './ui'
 export function ListCard({
   list,
   onDelete,
+  onRemove,
   dragHandle,
 }: {
   list: ListSummary
   onDelete?: (list: ListSummary) => void
+  onRemove?: (list: ListSummary) => void
   dragHandle?: ReactNode
 }) {
   const { resolved } = useTheme()
   const theme = colorTheme(list.color, resolved === 'dark')
   const shared = list.role !== 'owner'
+  const actions = onDelete || onRemove
 
   return (
     <article className="group relative flex flex-col overflow-hidden rounded-3xl border border-line bg-card p-5 shadow-card transition-all duration-300 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-lift">
@@ -25,10 +28,10 @@ export function ListCard({
       <div className="pointer-events-none relative z-10 flex h-full flex-col">
         <div className="flex items-start justify-between">
           <EmojiTile emoji={list.emoji} color={list.color} size={48} />
-          {onDelete || dragHandle ? (
+          {actions || dragHandle ? (
             <div className="pointer-events-auto -mt-1 -mr-1.5 flex items-center gap-0.5">
               {dragHandle}
-              {onDelete ? (
+              {actions ? (
               <Menu
                 trigger={
                   <button type="button" className="btn btn-ghost btn-icon" aria-label={`Actions for ${list.title}`}>
@@ -43,12 +46,19 @@ export function ListCard({
                       window.location.hash = `#/list/${list.id}`
                     },
                   },
-                  {
-                    label: 'Delete list',
-                    icon: <Trash2 size={15} />,
-                    danger: true,
-                    onSelect: () => onDelete(list),
-                  },
+                  onDelete
+                    ? {
+                        label: 'Delete list',
+                        icon: <Trash2 size={15} />,
+                        danger: true,
+                        onSelect: () => onDelete(list),
+                      }
+                    : {
+                        label: 'Remove from my lists',
+                        icon: <LogOut size={15} />,
+                        danger: true,
+                        onSelect: () => onRemove?.(list),
+                      },
                 ]}
               />
               ) : null}

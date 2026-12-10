@@ -3,46 +3,10 @@ import { ArrowRight, Check, Loader2 } from 'lucide-react'
 import { usePageTitle } from '../lib/title'
 import { useApp } from '../state/AppContext'
 import { initials } from '../lib/utils'
-import type { OAuthProvider } from '../lib/types'
 import { navigate } from '../lib/router'
 import { EmojiTile, ProgressBar } from '../components/ui'
 import { Logo } from '../components/TopBar'
 import { ThemeToggle } from '../components/ThemeToggle'
-import { getProviderAvailability, type ProviderAvailability } from '../lib/supabase'
-
-function GoogleIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="#4285F4"
-        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.57 5.57 0 0 1-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09A11.99 11.99 0 0 0 12 24z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.27 14.29A7.2 7.2 0 0 1 4.89 12c0-.8.14-1.57.38-2.29V6.62H1.29A11.99 11.99 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.98-3.09z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.69 1.29 6.62l3.98 3.09C6.22 6.86 8.87 4.75 12 4.75z"
-      />
-    </svg>
-  )
-}
-
-function FacebookIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="#1877F2"
-        d="M24 12.07C24 5.4 18.63 0 12 0S0 5.4 0 12.07C0 18.1 4.39 23.09 10.13 24v-8.44H7.08v-3.49h3.05V9.41c0-3.02 1.79-4.69 4.53-4.69 1.31 0 2.68.24 2.68.24v2.97h-1.51c-1.49 0-1.95.93-1.95 1.89v2.25h3.32l-.53 3.49h-2.79V24C19.61 23.09 24 18.1 24 12.07z"
-      />
-    </svg>
-  )
-}
 
 function friendlyAuthError(message: string): string {
   const lower = message.toLowerCase()
@@ -59,10 +23,8 @@ function friendlyAuthError(message: string): string {
 }
 
 export function AuthPage() {
-  const { signIn, signUp, signInWithProvider, user } = useApp()
+  const { signIn, signUp, user } = useApp()
   const [mode, setMode] = useState<'signin' | 'signup'>('signin')
-  const [providerBusy, setProviderBusy] = useState<OAuthProvider | null>(null)
-  const [providers, setProviders] = useState<ProviderAvailability | null>(null)
   usePageTitle(mode === 'signin' ? 'Sign in' : 'Create an account')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -74,28 +36,6 @@ export function AuthPage() {
   useEffect(() => {
     if (user) navigate('#/')
   }, [user])
-
-  useEffect(() => {
-    let alive = true
-    void getProviderAvailability().then((next) => {
-      if (alive) setProviders(next)
-    })
-    return () => {
-      alive = false
-    }
-  }, [])
-
-  async function oauth(provider: OAuthProvider) {
-    setError(null)
-    setNotice(null)
-    setProviderBusy(provider)
-    try {
-      await signInWithProvider(provider)
-    } catch (err) {
-      setError(friendlyAuthError(err instanceof Error ? err.message : 'Could not start that sign-in.'))
-      setProviderBusy(null)
-    }
-  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -202,44 +142,7 @@ export function AuthPage() {
               : 'One account, all your lists, on every device.'}
           </p>
 
-          {(providers?.google ?? true) || (providers?.facebook ?? true) ? (
-            <>
-              <div className="mt-6 space-y-2">
-                {providers?.google ?? true ? (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-lg w-full justify-center gap-2.5"
-                    onClick={() => void oauth('google')}
-                    disabled={Boolean(providerBusy)}
-                  >
-                    {providerBusy === 'google' ? <Loader2 size={16} className="animate-spin" /> : <GoogleIcon />}
-                    Continue with Google
-                  </button>
-                ) : null}
-                {providers?.facebook ?? true ? (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-lg w-full justify-center gap-2.5"
-                    onClick={() => void oauth('facebook')}
-                    disabled={Boolean(providerBusy)}
-                  >
-                    {providerBusy === 'facebook' ? <Loader2 size={16} className="animate-spin" /> : <FacebookIcon />}
-                    Continue with Facebook
-                  </button>
-                ) : null}
-              </div>
-
-              <div className="my-5 flex items-center gap-3">
-                <span className="h-px flex-1 bg-line" />
-                <span className="text-[10.5px] font-semibold tracking-[0.14em] text-muted uppercase">or use email</span>
-                <span className="h-px flex-1 bg-line" />
-              </div>
-            </>
-          ) : (
-            <div className="mt-6" />
-          )}
-
-          <form className="space-y-3.5" onSubmit={submit}>
+          <form className="mt-6 space-y-3.5" onSubmit={submit}>
             {mode === 'signup' ? (
               <div>
                 <label className="label" htmlFor="auth-name">

@@ -45,7 +45,13 @@ export interface Backend {
   loadList(scope: Scope): Promise<LoadedList | null>
   createList(input: NewListInput): Promise<ShoppingList>
   updateList(scope: Scope, patch: ListPatch): Promise<void>
+  /** Owner only: removes the list for everyone it is shared with. */
   deleteList(listId: string): Promise<void>
+  /**
+   * Someone a list was shared with steps away: their own access goes, the list
+   * stays with its owner. Never a substitute for `deleteList`.
+   */
+  leaveList(listId: string): Promise<void>
 
   addItem(scope: Scope, input: NewItem): Promise<Item>
   updateItem(scope: Scope, itemId: string, patch: ItemPatch): Promise<void>

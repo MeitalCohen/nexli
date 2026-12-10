@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Trash2,
   UserPlus,
+  Users,
 } from 'lucide-react'
 import type { Item, Member, ShareLink, ShoppingList } from '../lib/types'
 import { buildSnapshot, encodeSnapshot, snapshotUrl } from '../lib/snapshot'
@@ -48,10 +49,12 @@ export function ShareDialog({
   items: Item[]
 }) {
   const { backend, user, mode, notify } = useApp()
+  const canManage = list.role === 'owner'
   const [link, setLink] = useState<ShareLink | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [loading, setLoading] = useState(false)
   const [working, setWorking] = useState(false)
+  const [memberBusy, setMemberBusy] = useState<string | null>(null)
   const [copied, setCopied] = useState<'link' | 'snapshot' | null>(null)
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRole, setInviteRole] = useState<Member['role']>('viewer')
@@ -68,11 +71,24 @@ export function ShareDialog({
     setCopied(null)
     setInviteError(null)
     setInviteEmail('')
+    setMembers([])
+    setLink(null)
+    setSnapshot(null)
 
     if (mode === 'local') {
-      void encodeSnapshot(buildSnapshot(list, items)).then((payload) => {
-        if (alive) setSnapshot(snapshotUrl(payload))
-      })
+      if (canManage) {
+        void encodeSnapshot(buildSnapshot(list, items)).then((payload) => {
+          if (alive) setSnapshot(snapshotUrl(payload))
+        })
+      }
+      void backend
+        .listMembers(list.id)
+        .then((people) => {
+          if (alive) setMembers(people)
+        })
+        .catch(() => {
+          /* the demo has nobody else yet */
+        })
       return () => {
         alive = false
       }
@@ -81,12 +97,13 @@ export function ShareDialog({
     setLoading(true)
     void (async () => {
       try {
-        const [existing, people] = await Promise.all([
-          backend.getShareLink(list.id),
+        const [people, existing] = await Promise.all([
           backend.listMembers(list.id),
+          canManage ? backend.getShareLink(list.id) : Promise.resolve(null),
         ])
         if (!alive) return
         setMembers(people)
+        if (!canManage) return
         if (existing) {
           setLink(existing)
         } else {
@@ -94,7 +111,7 @@ export function ShareDialog({
           if (alive) setLink(created)
         }
       } catch (err) {
-        notify(err instanceof Error ? err.message : 'Could not set up sharing.', 'error')
+        if (alive) notify(err instanceof Error ? err.message : 'Could not load who has access.', 'error')
       } finally {
         if (alive) setLoading(false)
       }
@@ -104,7 +121,7 @@ export function ShareDialog({
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, list.id, mode])
+  }, [open, list.id, mode, canManage])
 
   async function handleCopy(kind: 'link' | 'snapshot') {
     const value = kind === 'link' ? url : shareUrl
@@ -173,41 +190,57 @@ export function ShareDialog({
       setInviteError('That is you — you already own this list.')
       return
     }
+    if (members.some((member) => member.email.toLowerCase() === email)) {
+      setInviteError('They already have access — change their permission below instead.')
+      return
+    }
     setInviteError(null)
-    setWorking(true)
+    setMemberBusy('invite')
     try {
       await backend.addMember(list.id, email, inviteRole)
       setMembers(await backend.listMembers(list.id))
       setInviteEmail('')
-      notify(`Invited ${email}.`)
+      notify(
+        mode === 'cloud'
+          ? `${email} can ${inviteRole === 'editor' ? 'edit' : 'view'} this list once they sign in.`
+          : `${email} was added — demo permission, saved in this browser.`,
+      )
     } catch (err) {
-      setInviteError(err instanceof Error ? err.message : 'Could not send that invite.')
+      setInviteError(err instanceof Error ? err.message : 'Could not add that person.')
     } finally {
-      setWorking(false)
+      setMemberBusy(null)
     }
   }
 
   async function changeMemberRole(email: string, role: Member['role']) {
-    setWorking(true)
+    if (memberBusy) return
+    const previous = members
+    setMemberBusy(email)
+    setMembers((current) => current.map((member) => (member.email === email ? { ...member, role } : member)))
     try {
       await backend.updateMemberRole(list.id, email, role)
-      setMembers((current) => current.map((m) => (m.email === email ? { ...m, role } : m)))
+      notify(role === 'editor' ? `${email} can now edit this list.` : `${email} now has view-only access.`)
     } catch (err) {
+      setMembers(previous)
       notify(err instanceof Error ? err.message : 'Could not change their access.', 'error')
     } finally {
-      setWorking(false)
+      setMemberBusy(null)
     }
   }
 
   async function remove(email: string) {
-    setWorking(true)
+    if (memberBusy) return
+    const previous = members
+    setMemberBusy(email)
+    setMembers((current) => current.filter((member) => member.email !== email))
     try {
       await backend.removeMember(list.id, email)
-      setMembers((current) => current.filter((m) => m.email !== email))
+      notify(`${email} no longer has access.`)
     } catch (err) {
+      setMembers(previous)
       notify(err instanceof Error ? err.message : 'Could not remove them.', 'error')
     } finally {
-      setWorking(false)
+      setMemberBusy(null)
     }
   }
 
@@ -215,19 +248,23 @@ export function ShareDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title={`Share “${list.title}”`}
+      title={canManage ? `Share “${list.title}”` : 'Who has access'}
       subtitle={
-        mode === 'cloud'
-          ? 'Send a one-time link, or bring someone in to help.'
-          : 'Send a read-only copy, or bring someone in to help.'
+        canManage
+          ? 'Invite people, and choose what each of them can do.'
+          : `“${list.title}” was shared with you.`
       }
       size="md"
       footer={
         <>
           <p className="hidden text-[11.5px] text-muted sm:block">
-            {mode === 'cloud' ? 'One-time links work without an account.' : 'Demo mode: the link carries a copy of the list.'}
+            {canManage
+              ? mode === 'cloud'
+                ? 'Only people you invite can open this list.'
+                : 'Demo mode saves these permissions in this browser.'
+              : 'Only the owner can change who has access.'}
           </p>
-          <button type="button" className="btn btn-secondary btn-sm px-4" onClick={onClose}>
+          <button type="button" className="btn btn-secondary btn-sm ml-auto px-4" onClick={onClose}>
             Done
           </button>
         </>
@@ -237,12 +274,142 @@ export function ShareDialog({
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-muted">
             <Loader2 size={15} className="animate-spin" />
-            Preparing your link…
+            Loading who has access…
           </div>
         ) : null}
 
-        {!loading && mode === 'cloud' ? (
+        {!loading && canManage ? (
           <section>
+            <p className="flex items-center gap-1.5 text-[13.5px] font-medium text-ink">
+              <UserPlus size={15} className="text-clay" />
+              Invite people
+            </p>
+            <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+              <input
+                className="field flex-1"
+                type="email"
+                value={inviteEmail}
+                onChange={(event) => {
+                  setInviteEmail(event.target.value)
+                  if (inviteError) setInviteError(null)
+                }}
+                placeholder="friend@email.com"
+                aria-label="Invite email address"
+                autoComplete="off"
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void invite()
+                }}
+              />
+              <select
+                value={inviteRole}
+                onChange={(event) => setInviteRole(event.target.value as Member['role'])}
+                className="field w-full sm:w-auto"
+                aria-label="Invite permission"
+              >
+                <option value="viewer">Can view</option>
+                <option value="editor">Can edit</option>
+              </select>
+              <button
+                type="button"
+                className="btn btn-primary btn-md shrink-0"
+                onClick={() => void invite()}
+                disabled={memberBusy === 'invite'}
+              >
+                {memberBusy === 'invite' ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />}
+                Invite
+              </button>
+            </div>
+            {inviteError ? <p className="mt-1.5 text-[12px] text-clay-deep">{inviteError}</p> : null}
+            <p className="mt-2 text-[11px] leading-relaxed text-muted">
+              {mode === 'cloud'
+                ? 'They get access the moment they sign in with this address. We do not send the email for you — paste the share link into WhatsApp or your mail app.'
+                : 'Saved in this browser only. Connect Supabase to give real people access with their own accounts.'}
+            </p>
+          </section>
+        ) : null}
+
+        {!loading ? (
+          <section className={canManage ? 'border-t border-line-soft pt-4' : ''}>
+            {canManage ? (
+              <p className="flex items-center gap-1.5 text-[13.5px] font-medium text-ink">
+                <ShieldCheck size={15} className="text-sage" />
+                People with access
+              </p>
+            ) : null}
+
+            <div className={canManage ? 'mt-2.5 space-y-1.5' : 'space-y-1.5'}>
+              <div className="flex items-center gap-2.5 rounded-xl border border-line-soft bg-paper/40 px-2.5 py-2">
+                <Avatar
+                  name={canManage ? user?.name : list.ownerName}
+                  email={canManage ? user?.email : null}
+                  size={28}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12.5px] font-medium text-ink">
+                    {canManage ? user?.email : (list.ownerName || 'The owner')}
+                  </p>
+                  <p className="text-[11px] text-muted">{canManage ? 'You · owner' : 'Owner'}</p>
+                </div>
+                <span className="chip bg-paper-2 text-ink-2">Owner</span>
+              </div>
+
+              {members.map((member) => (
+                <div
+                  key={member.email}
+                  className="flex items-center gap-2.5 rounded-xl border border-line-soft px-2.5 py-2"
+                >
+                  <Avatar name={member.name} email={member.email} size={28} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12.5px] text-ink">{member.name || member.email}</p>
+                    {member.name ? <p className="truncate text-[11px] text-muted">{member.email}</p> : null}
+                  </div>
+                  {canManage ? (
+                    <>
+                      <select
+                        value={member.role}
+                        onChange={(event) =>
+                          void changeMemberRole(member.email, event.target.value as Member['role'])
+                        }
+                        disabled={Boolean(memberBusy)}
+                        className="rounded-lg border border-line bg-card px-1.5 py-1 text-[11.5px] text-ink-2 outline-none hover:border-line-strong disabled:opacity-60"
+                        aria-label={`Access for ${member.email}`}
+                      >
+                        <option value="viewer">Can view</option>
+                        <option value="editor">Can edit</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => void remove(member.email)}
+                        disabled={Boolean(memberBusy)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition hover:bg-clay-soft hover:text-clay-deep disabled:opacity-50"
+                        aria-label={`Remove ${member.email}`}
+                        title="Remove access"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </>
+                  ) : (
+                    <span className="chip bg-paper-2 text-ink-2">
+                      {member.role === 'editor' ? 'Can edit' : 'Can view'}
+                    </span>
+                  )}
+                </div>
+              ))}
+
+              {members.length === 0 ? (
+                <p className="flex items-center gap-2 rounded-xl border border-dashed border-line px-2.5 py-2.5 text-[12px] text-muted">
+                  <Users size={14} className="shrink-0" />
+                  {canManage
+                    ? 'Only you have access so far — invite someone above.'
+                    : 'Only the owner has access so far.'}
+                </p>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+
+        {!loading && canManage && mode === 'cloud' ? (
+          <section className="border-t border-line-soft pt-4">
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3">
                 <span className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-paper-2 text-ink-2">
@@ -344,8 +511,8 @@ export function ShareDialog({
           </section>
         ) : null}
 
-        {!loading && mode === 'local' ? (
-          <section>
+        {!loading && canManage && mode === 'local' ? (
+          <section className="border-t border-line-soft pt-4">
             <div className="rounded-2xl border border-amber/30 bg-amber-soft/50 p-3.5">
               <p className="flex items-center gap-1.5 text-[13px] font-medium text-amber-ink">
                 <Link2 size={14} />
@@ -353,8 +520,7 @@ export function ShareDialog({
               </p>
               <p className="mt-1 text-[12px] leading-relaxed text-amber-ink/85">
                 This demo keeps lists in your browser. The link below carries a snapshot, so anyone can open it and
-                import it as their own — as many times as they like. One-time links and live editing need the cloud
-                version.
+                import it as their own — as many times as they like. Live permissions need the cloud version.
               </p>
             </div>
 
@@ -409,90 +575,6 @@ export function ShareDialog({
                 <ExternalLink size={13} />
               </a>
             </div>
-          </section>
-        ) : null}
-
-        {!loading && mode === 'cloud' ? (
-          <section className="border-t border-line-soft pt-4">
-            <p className="flex items-center gap-1.5 text-[13.5px] font-medium text-ink">
-              <ShieldCheck size={15} className="text-sage" />
-              People with access
-            </p>
-
-            <div className="mt-2.5 space-y-1.5">
-              <div className="flex items-center gap-2.5 rounded-xl border border-line-soft bg-paper/40 px-2.5 py-2">
-                <Avatar email={user?.email ?? 'you@local'} size={28} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12.5px] font-medium text-ink">{user?.email}</p>
-                  <p className="text-[11px] text-muted">You</p>
-                </div>
-                <span className="chip bg-paper-2 text-ink-2">Owner</span>
-              </div>
-
-              {members.map((member) => (
-                <div
-                  key={member.email}
-                  className="flex items-center gap-2.5 rounded-xl border border-line-soft px-2.5 py-2"
-                >
-                  <Avatar email={member.email} size={28} />
-                  <p className="min-w-0 flex-1 truncate text-[12.5px] text-ink">{member.email}</p>
-                  <select
-                    value={member.role}
-                    onChange={(event) => void changeMemberRole(member.email, event.target.value as Member['role'])}
-                    className="rounded-lg border border-line bg-card px-1.5 py-1 text-[11.5px] text-ink-2 outline-none hover:border-line-strong"
-                    aria-label={`Access for ${member.email}`}
-                  >
-                    <option value="viewer">Can view</option>
-                    <option value="editor">Can edit</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => void remove(member.email)}
-                    className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition hover:bg-clay-soft hover:text-clay-deep"
-                    aria-label={`Remove ${member.email}`}
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-              <input
-                className="field flex-1"
-                type="email"
-                value={inviteEmail}
-                onChange={(event) => setInviteEmail(event.target.value)}
-                placeholder="friend@email.com"
-                autoComplete="off"
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') void invite()
-                }}
-              />
-              <select
-                value={inviteRole}
-                onChange={(event) => setInviteRole(event.target.value as Member['role'])}
-                className="field w-full sm:w-auto"
-                aria-label="Invite permission"
-              >
-                <option value="viewer">Can view</option>
-                <option value="editor">Can edit</option>
-              </select>
-              <button
-                type="button"
-                className="btn btn-primary btn-md shrink-0"
-                onClick={() => void invite()}
-                disabled={working}
-              >
-                <UserPlus size={14} />
-                Invite
-              </button>
-            </div>
-            {inviteError ? <p className="mt-1.5 text-[12px] text-clay-deep">{inviteError}</p> : null}
-            <p className="mt-2 text-[11px] leading-relaxed text-muted">
-              They get access the moment they sign in with this email address. We do not send emails for you — paste the
-              link into WhatsApp or your mail app.
-            </p>
           </section>
         ) : null}
       </div>

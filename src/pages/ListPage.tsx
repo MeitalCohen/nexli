@@ -11,12 +11,14 @@ import {
   GripVertical,
   ImagePlus,
   Loader2,
+  LogOut,
   MoreHorizontal,
   Plus,
   Search,
   Settings2,
   Share2,
   Trash2,
+  Users,
   X,
 } from 'lucide-react'
 import type { Item, Scope } from '../lib/types'
@@ -36,7 +38,7 @@ import { PurchaseDialog } from '../components/PurchaseDialog'
 import { BoughtHeading, ConfirmDialog, Menu, Modal } from '../components/ui'
 
 export function ListPage({ listId }: { listId: string }) {
-  const { backend, notify } = useApp()
+  const { backend, notify, refreshLists } = useApp()
   const scope = useMemo<Scope>(() => ({ kind: 'own', listId }), [listId])
   const { status, list, items, setItems, setList, markBusy, error } = useListData(scope)
   usePageTitle(list?.title)
@@ -44,6 +46,7 @@ export function ListPage({ listId }: { listId: string }) {
   const [formOpen, setFormOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmLeave, setConfirmLeave] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
   const [purging, setPurging] = useState<Item | null>(null)
   const [archivePrompt, setArchivePrompt] = useState(false)
@@ -261,6 +264,27 @@ export function ListPage({ listId }: { listId: string }) {
     }
   }
 
+  /**
+   * The list belongs to someone else, so the most a shared person can do is
+   * step away: their own access goes, the list itself stays untouched.
+   */
+  async function leaveList() {
+    if (!list) return
+    const { id, title } = list
+    setConfirmLeave(false)
+    markBusy(true)
+    try {
+      await backend.leaveList(id)
+      await refreshLists()
+      notify(`“${title}” was removed from your lists. The owner still has it.`)
+      window.location.hash = '#/'
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not remove that list from your lists.', 'error')
+    } finally {
+      markBusy(false)
+    }
+  }
+
   async function setArchived(archive: boolean) {
     if (!list) return
     const archivedAt = archive ? new Date().toISOString() : null
@@ -359,7 +383,18 @@ export function ListPage({ listId }: { listId: string }) {
                 <Share2 size={15} />
                 <span className="hidden sm:inline">Share</span>
               </button>
-            ) : null}
+            ) : (
+              <button
+                type="button"
+                className="btn btn-secondary btn-md h-9 px-3 sm:h-10 sm:px-4"
+                onClick={() => setShareOpen(true)}
+                aria-label="People with access"
+                title="People with access"
+              >
+                <Users size={15} />
+                <span className="hidden sm:inline">People</span>
+              </button>
+            )}
             <Menu
               trigger={
                 <button type="button" className="btn btn-ghost btn-icon border border-line bg-card" aria-label="List menu">
@@ -392,7 +427,15 @@ export function ListPage({ listId }: { listId: string }) {
                         onSelect: () => setConfirmDelete(true),
                       },
                     ]
-                  : [{ label: 'Close', icon: <ArrowLeft size={15} />, onSelect: () => window.history.back() }]),
+                  : [
+                      {
+                        label: 'Remove from my lists',
+                        icon: <LogOut size={15} />,
+                        danger: true,
+                        onSelect: () => setConfirmLeave(true),
+                      },
+                      { label: 'Close', icon: <ArrowLeft size={15} />, onSelect: () => window.history.back() },
+                    ]),
               ]}
             />
           </>
@@ -581,10 +624,6 @@ export function ListPage({ listId }: { listId: string }) {
 
       <SpentTotals items={activeItems} fallbackCurrency={list.currency} />
 
-      <p className="mt-8 text-center text-[11px] text-muted">
-        {canEdit ? 'Drag the handle to reorder · click an item for notes and photos' : 'Tap an item to see its details'}
-      </p>
-
       {canEdit ? (
         <ListFormDialog
           open={formOpen}
@@ -594,9 +633,7 @@ export function ListPage({ listId }: { listId: string }) {
         />
       ) : null}
 
-      {isOwner ? (
-        <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} list={list} items={activeItems} />
-      ) : null}
+      <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} list={list} items={activeItems} />
 
       <ItemDialog
         open={Boolean(dialog)}
@@ -663,6 +700,29 @@ export function ListPage({ listId }: { listId: string }) {
         confirmLabel="Delete list"
         onClose={() => setConfirmDelete(false)}
         onConfirm={() => void deleteList()}
+      />
+
+      <ConfirmDialog
+        open={confirmLeave}
+        title={`Remove “${list.title}” from your lists?`}
+        description={
+          <>
+            <p>
+              “{list.title}” was shared with you by{' '}
+              <strong className="font-medium text-ink">{list.ownerName || 'its owner'}</strong>, so only they can
+              delete it.
+            </p>
+            <p>
+              Removing it takes it off <strong className="font-medium text-ink">your</strong> lists and ends your
+              access. The list and everything on it stay exactly where they are for the owner and anyone else it is
+              shared with.
+            </p>
+          </>
+        }
+        confirmLabel="Remove from my lists"
+        cancelLabel="Keep it"
+        onClose={() => setConfirmLeave(false)}
+        onConfirm={() => void leaveList()}
       />
 
       <ConfirmDialog

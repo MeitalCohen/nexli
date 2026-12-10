@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { initials } from '../lib/utils'
+import { fullBuildLabel } from '../lib/version'
 import { useApp } from '../state/AppContext'
 import { Avatar, Modal } from './ui'
 
@@ -36,8 +37,11 @@ export function ProfileDialog({ open, onClose }: { open: boolean; onClose: () =>
       size="sm"
       footer={
         <>
-          <span className="text-[11.5px] text-muted">
-            Initials: <span className="font-semibold text-ink-2">{preview}</span>
+          <span className="flex flex-col gap-0.5 text-[11.5px] text-muted">
+            <span>
+              Initials: <span className="font-semibold text-ink-2">{preview}</span>
+            </span>
+            <span title="Version and build">Nexli {fullBuildLabel()}</span>
           </span>
           <div className="flex items-center gap-2">
             <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>

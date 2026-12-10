@@ -20,15 +20,23 @@ const KEY = 'nexli.local.v1'
 const LEGACY_KEYS = ['tally.local.v1', 'gather.local.v1']
 const LOCAL_USER: AppUser = { id: 'local-user', email: 'you@this-browser', name: 'You' }
 
+/** A person the owner has given access to, kept alongside the list in demo mode. */
+interface LocalMember {
+  listId: string
+  email: string
+  role: Member['role']
+}
+
 interface LocalDB {
   lists: ShoppingList[]
   items: Item[]
+  members?: LocalMember[]
   profile?: { name: string }
   listOrder?: string[]
 }
 
 function emptyDB(): LocalDB {
-  return { lists: [], items: [], profile: { name: '' } }
+  return { lists: [], items: [], members: [], profile: { name: '' } }
 }
 
 function profileName(db: LocalDB): string {
@@ -59,6 +67,7 @@ function readDB(): LocalDB {
     const parsed = JSON.parse(raw) as LocalDB
     if (!parsed || !Array.isArray(parsed.lists) || !Array.isArray(parsed.items)) return seedDB()
     if (!parsed.profile) parsed.profile = { name: '' }
+    if (!Array.isArray(parsed.members)) parsed.members = []
     // Deleted items linger for 30 days, then quietly disappear for good.
     const kept = parsed.items.filter((item) => !isPurgeable(item.deletedAt ?? null))
     if (kept.length !== parsed.items.length) {
@@ -286,8 +295,31 @@ export const localBackend: Backend = {
 
   async deleteList(listId: string): Promise<void> {
     const db = readDB()
+    const list = db.lists.find((l) => l.id === listId)
+    // A list someone else shared with you is not yours to delete.
+    if (list && (list.role !== 'owner' || list.ownerId !== LOCAL_USER.id)) {
+      throw new Error('Only the owner can delete this list. You can remove it from your lists instead.')
+    }
     db.lists = db.lists.filter((l) => l.id !== listId)
     db.items = db.items.filter((i) => i.listId !== listId)
+    db.members = (db.members ?? []).filter((m) => m.listId !== listId)
+    db.listOrder = (db.listOrder ?? []).filter((id) => id !== listId)
+    writeDB(db)
+  },
+
+  async leaveList(listId: string): Promise<void> {
+    const db = readDB()
+    const list = db.lists.find((l) => l.id === listId)
+    if (!list) throw new Error('That list no longer exists.')
+    if (list.role === 'owner' || list.ownerId === LOCAL_USER.id) {
+      throw new Error('You own this list — delete it instead of removing yourself.')
+    }
+    // Demo stand-in for deleting your own membership row: the list lives with
+    // its owner, so it simply leaves this browser's collection.
+    db.lists = db.lists.filter((l) => l.id !== listId)
+    db.items = db.items.filter((i) => i.listId !== listId)
+    db.members = (db.members ?? []).filter((m) => m.listId !== listId)
+    db.listOrder = (db.listOrder ?? []).filter((id) => id !== listId)
     writeDB(db)
   },
 
@@ -367,17 +399,41 @@ export const localBackend: Backend = {
     writeDB(db)
   },
 
-  async listMembers(): Promise<Member[]> {
-    return []
+  async listMembers(listId: string): Promise<Member[]> {
+    return (readDB().members ?? [])
+      .filter((member) => member.listId === listId)
+      .map((member) => ({ email: member.email, role: member.role, name: null, userId: null }))
   },
-  async addMember(): Promise<void> {
-    throw new Error('Inviting people needs the cloud version.')
+  async addMember(listId: string, email: string, role: Member['role']): Promise<void> {
+    const clean = email.trim().toLowerCase()
+    const db = readDB()
+    findList(db, listId)
+    if (clean === LOCAL_USER.email) throw new Error('You already own this list.')
+    const members = db.members ?? []
+    const existing = members.find((member) => member.listId === listId && member.email === clean)
+    if (existing) {
+      existing.role = role
+    } else {
+      members.push({ listId, email: clean, role })
+    }
+    db.members = members
+    writeDB(db)
   },
-  async updateMemberRole(): Promise<void> {
-    throw new Error('Inviting people needs the cloud version.')
+  async updateMemberRole(listId: string, email: string, role: Member['role']): Promise<void> {
+    const clean = email.trim().toLowerCase()
+    const db = readDB()
+    const member = (db.members ?? []).find((entry) => entry.listId === listId && entry.email === clean)
+    if (!member) throw new Error('That person is no longer on this list.')
+    member.role = role
+    writeDB(db)
   },
-  async removeMember(): Promise<void> {
-    throw new Error('Inviting people needs the cloud version.')
+  async removeMember(listId: string, email: string): Promise<void> {
+    const clean = email.trim().toLowerCase()
+    const db = readDB()
+    db.members = (db.members ?? []).filter(
+      (member) => !(member.listId === listId && member.email === clean),
+    )
+    writeDB(db)
   },
   async getShareLink(): Promise<ShareLink | null> {
     return null

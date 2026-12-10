@@ -14,6 +14,7 @@ import { Archive, GripVertical, Plus, Search, Sparkles, X } from 'lucide-react'
 import type { ListSummary } from '../lib/types'
 import { cn, pluralize } from '../lib/utils'
 import { usePageTitle } from '../lib/title'
+import { APP_VERSION, fullBuildLabel } from '../lib/version'
 import { useApp } from '../state/AppContext'
 import { ListCard } from '../components/ListCard'
 import { ListFormDialog } from '../components/ListFormDialog'
@@ -34,11 +35,13 @@ function CardSkeleton() {
 export function SortableListCard({
   list,
   onDelete,
+  onRemove,
   sortable,
   index,
 }: {
   list: ListSummary
   onDelete?: (list: ListSummary) => void
+  onRemove?: (list: ListSummary) => void
   sortable: boolean
   index: number
 }) {
@@ -61,6 +64,7 @@ export function SortableListCard({
         <ListCard
           list={list}
           onDelete={onDelete}
+          onRemove={onRemove}
           dragHandle={
             sortable ? (
               <button
@@ -96,6 +100,7 @@ export function HomePage() {
   const [query, setQuery] = useState('')
   const [formOpen, setFormOpen] = useState(false)
   const [deleting, setDeleting] = useState<ListSummary | null>(null)
+  const [removing, setRemoving] = useState<ListSummary | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -144,6 +149,26 @@ export function HomePage() {
       setDeleting(null)
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not delete that list.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /**
+   * A shared list belongs to its author. "Removing" it only takes away this
+   * person's own access — the list and its items stay where they are.
+   */
+  async function confirmRemove() {
+    if (!removing) return
+    const { id, title } = removing
+    setBusy(true)
+    try {
+      await backend.leaveList(id)
+      await refreshLists()
+      notify(`“${title}” was removed from your lists. The owner still has it.`)
+      setRemoving(null)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not remove that list from your lists.', 'error')
     } finally {
       setBusy(false)
     }
@@ -225,6 +250,7 @@ export function HomePage() {
                   index={index}
                   sortable={!isFiltering && visible.length > 1}
                   onDelete={list.role === 'owner' ? setDeleting : undefined}
+                  onRemove={list.role === 'owner' ? undefined : setRemoving}
                 />
               ))
             )}
@@ -274,11 +300,24 @@ export function HomePage() {
         </p>
       ) : null}
 
-      <p className="mt-14 text-center text-[11.5px] text-muted">
-        {mode === 'local'
-          ? 'Demo mode · everything is stored in this browser only'
-          : 'Your lists sync with Supabase — open on any device'}
-      </p>
+      <footer className="mt-16 border-t border-line/70 pt-6 pb-2">
+        <div className="flex flex-col items-center justify-between gap-2.5 text-[11.5px] text-muted sm:flex-row">
+          <span className="text-[11.5px] font-medium">
+            © {new Date().getFullYear()} Nexli
+            <span className="mx-1.5 text-muted/60" aria-hidden>
+              ·
+            </span>
+            <span className="font-normal" title={fullBuildLabel()}>
+              v{APP_VERSION}
+            </span>
+          </span>
+          <span className="hidden sm:inline">Every list, one calm place.</span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-sage" aria-hidden />
+            {mode === 'local' ? 'Saved in this browser' : 'Synced with Supabase'}
+          </span>
+        </div>
+      </footer>
 
       <ListFormDialog
         open={formOpen}
@@ -296,6 +335,29 @@ export function HomePage() {
         confirmLabel={busy ? 'Deleting…' : 'Delete list'}
         onClose={() => setDeleting(null)}
         onConfirm={() => void confirmDelete()}
+      />
+
+      <ConfirmDialog
+        open={Boolean(removing)}
+        title={`Remove “${removing?.title ?? ''}” from your lists?`}
+        description={
+          <>
+            <p>
+              “{removing?.title ?? ''}” was shared with you by{' '}
+              <strong className="font-medium text-ink">{removing?.ownerName || 'its owner'}</strong>, so only they
+              can delete it.
+            </p>
+            <p>
+              Removing it takes it off <strong className="font-medium text-ink">your</strong> lists and ends your
+              access. The list and everything on it stay exactly where they are for the owner and anyone else it is
+              shared with.
+            </p>
+          </>
+        }
+        confirmLabel={busy ? 'Removing…' : 'Remove from my lists'}
+        cancelLabel="Keep it"
+        onClose={() => setRemoving(null)}
+        onConfirm={() => void confirmRemove()}
       />
     </div>
   )

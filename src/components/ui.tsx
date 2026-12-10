@@ -93,13 +93,15 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = 'Delete',
+  cancelLabel = 'Cancel',
   onConfirm,
   onClose,
 }: {
   open: boolean
   title: string
-  description: string
+  description: ReactNode
   confirmLabel?: string
+  cancelLabel?: string
   onConfirm: () => void
   onClose: () => void
 }) {
@@ -112,7 +114,7 @@ export function ConfirmDialog({
       footer={
         <>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-            Cancel
+            {cancelLabel}
           </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={onConfirm} data-autofocus>
             {confirmLabel}
@@ -120,7 +122,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <p className="pb-2 text-[14px] leading-relaxed text-ink-2">{description}</p>
+      <div className="space-y-2 pb-2 text-[14px] leading-relaxed text-ink-2">{description}</div>
     </Modal>
   )
 }

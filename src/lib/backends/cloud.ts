@@ -372,8 +372,33 @@ export const cloudBackend: Backend = {
   },
 
   async deleteList(listId: string): Promise<void> {
-    const { error } = await sb().from('lists').delete().eq('id', listId)
+    const user = await cloudBackend.currentUser()
+    if (!user) throw new Error('Please sign in first.')
+    const { data, error } = await sb().from('lists').select('owner_id').eq('id', listId).maybeSingle()
     if (error) fail('Could not delete that list', error)
+    if (!data) throw new Error('That list no longer exists.')
+    if ((data.owner_id as string) !== user.id) {
+      throw new Error('Only the owner can delete this list. You can remove it from your lists instead.')
+    }
+    // The delete policy is owner-only too, so a shared list can never vanish.
+    const { error: deleteError } = await sb().from('lists').delete().eq('id', listId)
+    if (deleteError) fail('Could not delete that list', deleteError)
+  },
+
+  async leaveList(listId: string): Promise<void> {
+    const user = await cloudBackend.currentUser()
+    if (!user) throw new Error('Please sign in first.')
+    // SECURITY DEFINER: it only deletes the caller's own membership row.
+    const { error } = await sb().rpc('leave_list', { p_list: listId })
+    if (error) {
+      // Projects connected before this feature need the updated schema.
+      if (String(error.message ?? '').includes('leave_list')) {
+        throw new Error(
+          'Leaving a list is not set up in the database yet — run supabase/schema.sql in Supabase, then try again.',
+        )
+      }
+      fail('Could not remove this list from your lists', error)
+    }
   },
 
   async addItem(scope: Scope, input: NewItem): Promise<Item> {
@@ -479,6 +504,7 @@ export const cloudBackend: Backend = {
     return (data ?? []).map((row) => ({
       email: row.email as string,
       role: row.role as Member['role'],
+      name: null,
       userId: (row.user_id as string | null) ?? null,
     }))
   },
@@ -492,21 +518,25 @@ export const cloudBackend: Backend = {
   },
 
   async updateMemberRole(listId, email, role) {
-    const { error } = await sb()
+    const { data, error } = await sb()
       .from('list_members')
       .update({ role })
       .eq('list_id', listId)
       .eq('email', email.trim().toLowerCase())
+      .select('email')
     if (error) fail('Could not change their access', error)
+    if (!data?.length) throw new Error('That person is no longer on this list.')
   },
 
   async removeMember(listId, email) {
-    const { error } = await sb()
+    const { data, error } = await sb()
       .from('list_members')
       .delete()
       .eq('list_id', listId)
       .eq('email', email.trim().toLowerCase())
+      .select('email')
     if (error) fail('Could not remove them', error)
+    if (!data?.length) throw new Error('They had already lost access.')
   },
 
   async getShareLink(listId: string): Promise<ShareLink | null> {

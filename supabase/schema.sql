@@ -1,6 +1,14 @@
 -- ============================================================================
 --  Nexli — database schema, access rules and sharing functions
 --  Paste this whole file into Supabase → SQL Editor → Run. It is idempotent.
+--
+--  Ships with Nexli 1.0.0. The schema has no version table: this one file is
+--  the source of truth and upgrades any earlier install in place.
+--
+--  Full reference, diagrams of the access rules and verification queries:
+--    docs/SQL.md
+--  Versioning and release process:
+--    docs/VERSIONING.md
 -- ============================================================================
 
 create extension if not exists pgcrypto;
@@ -170,6 +178,50 @@ create table if not exists public.list_members (
 );
 create index if not exists list_members_email_idx on public.list_members (lower(email));
 
+-- Access is matched by email, so store it the way a token reports it. Without
+-- this, "Friend@Example.com" and "friend@example.com" could both be invited.
+create or replace function public.normalize_member_email()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.email := lower(btrim(new.email));
+  return new;
+end;
+$$;
+
+drop trigger if exists list_members_normalize_email on public.list_members;
+create trigger list_members_normalize_email
+  before insert or update of email on public.list_members
+  for each row execute function public.normalize_member_email();
+
+-- The creator already has full access. Inviting their own address would list
+-- them twice — once as owner, once as a member — so refuse it clearly.
+create or replace function public.reject_owner_membership()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if exists (
+    select 1
+      from public.lists l
+      join auth.users u on u.id = l.owner_id
+     where l.id = new.list_id
+       and lower(u.email) = lower(new.email)
+  ) then
+    raise exception 'The list owner already has full access' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists list_members_reject_owner on public.list_members;
+create trigger list_members_reject_owner
+  before insert or update of email on public.list_members
+  for each row execute function public.reject_owner_membership();
+
 -- Each person's own arrangement of the lists they can see.
 create table if not exists public.list_order (
   user_id  uuid not null references auth.users (id) on delete cascade,
@@ -289,8 +341,12 @@ alter table public.share_links  enable row level security;
 alter table public.list_order   enable row level security;
 
 drop policy if exists lists_select on public.lists;
+-- The owner check comes first on purpose. INSERT ... RETURNING re-checks this
+-- policy on the brand-new row, and the STABLE can_read() helper cannot see a
+-- row that is still being inserted. Without the direct check, creating a list
+-- fails with "new row violates row-level security policy".
 create policy lists_select on public.lists
-  for select to authenticated using (public.can_read(id));
+  for select to authenticated using (owner_id = auth.uid() or public.can_read(id));
 
 drop policy if exists lists_insert on public.lists;
 create policy lists_insert on public.lists
@@ -336,6 +392,38 @@ drop policy if exists members_delete on public.list_members;
 create policy members_delete on public.list_members
   for delete to authenticated using (public.owns_list(list_id));
 
+-- A list can only be deleted by its owner (see lists_delete). Someone it was
+-- shared with can step away instead: this removes their own membership row and
+-- their saved arrangement, and touches nothing else — the list, its items and
+-- everyone else's access stay exactly as they were.
+create or replace function public.leave_list(p_list uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Sign in to leave a list' using errcode = '42501';
+  end if;
+
+  if public.owns_list(p_list) then
+    raise exception 'You own this list — delete it instead of leaving it' using errcode = '42501';
+  end if;
+
+  delete from public.list_members
+   where list_id = p_list
+     and lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''));
+
+  delete from public.list_order
+   where list_id = p_list
+     and user_id = auth.uid();
+end;
+$$;
+
+revoke all on function public.leave_list(uuid) from public;
+grant execute on function public.leave_list(uuid) to authenticated;
+
 drop policy if exists list_order_own on public.list_order;
 create policy list_order_own on public.list_order
   for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
@@ -343,6 +431,36 @@ create policy list_order_own on public.list_order
 drop policy if exists share_links_owner on public.share_links;
 create policy share_links_owner on public.share_links
   for all to authenticated using (public.owns_list(list_id)) with check (public.owns_list(list_id));
+
+-- ---------------------------------------------------------------------------
+-- Data API grants
+--
+-- Newer Supabase projects do not grant table access to the API roles
+-- automatically. Grants decide whether a role can reach a table; RLS still
+-- decides which rows it can read or change. Without these, PostgREST returns
+-- "permission denied for table lists" (SQLSTATE 42501).
+--
+-- `anon` is deliberately not granted table access: public share links go
+-- through the SECURITY DEFINER functions below, never through the tables.
+-- ---------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated, service_role;
+
+grant select, insert, update, delete on table
+  public.lists,
+  public.items,
+  public.list_members,
+  public.list_order,
+  public.share_links
+to authenticated, service_role;
+
+-- Helpers called from the RLS policies above (EXECUTE is normally granted to
+-- PUBLIC, but make it explicit on projects with locked-down defaults).
+grant execute on function
+  public.list_role(uuid),
+  public.can_read(uuid),
+  public.can_edit(uuid),
+  public.owns_list(uuid)
+to authenticated, service_role;
 
 -- ===========================================================================
 --  Public share links — one-time
@@ -682,7 +800,10 @@ $do$;
 -- ---------------------------------------------------------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('item-images', 'item-images', true, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
-on conflict (id) do nothing;
+on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
 
 drop policy if exists "item images are readable" on storage.objects;
 create policy "item images are readable" on storage.objects
@@ -722,3 +843,9 @@ begin
   end if;
 end;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- Ask PostgREST to pick up new tables, columns and functions right away.
+-- Grants and RLS policies apply immediately and do not need this.
+-- ---------------------------------------------------------------------------
+notify pgrst, 'reload schema';

@@ -53,6 +53,8 @@ export interface Item {
 export interface Member {
   email: string
   role: Exclude<Role, 'owner'>
+  /** Known when the person has set a name, or in demo mode when they are simulated. */
+  name?: string | null
   userId?: string | null
 }
 
