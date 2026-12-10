@@ -50,11 +50,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true
-    backend.currentUser().then((next) => {
-      if (!alive) return
-      setUser(next)
-      setAuthReady(true)
-    })
+    backend
+      .currentUser()
+      .then((next) => {
+        if (!alive) return
+        setUser(next)
+        setAuthReady(true)
+      })
+      .catch(() => {
+        if (alive) setAuthReady(true)
+      })
     const unsubscribe = backend.onAuthStateChange((next) => {
       if (alive) setUser(next)
     })
