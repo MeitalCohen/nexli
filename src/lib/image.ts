@@ -85,3 +85,56 @@ export function emojiArt(emoji: string, from: string, to: string): string {
   </svg>`
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
+
+/**
+ * Turns what people paste into a usable image URL. Accepts a direct image
+ * address, a bare host/path, or a Google Images result page (its `imgurl`
+ * parameter points at the actual picture).
+ */
+export function resolveImageLink(input: string): string | null {
+  let raw = input.trim()
+  if (!raw) return null
+  if (!/^https?:\/\//i.test(raw)) raw = `https://${raw}`
+
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+
+  const host = url.hostname.replace(/^www\./i, '')
+  const isGoogle = /(^|\.)google\.[a-z.]+$/i.test(host)
+  if (isGoogle && url.pathname.endsWith('/imgres')) {
+    const target = url.searchParams.get('imgurl')
+    if (target) {
+      try {
+        const decoded = new URL(target)
+        if (decoded.protocol === 'http:' || decoded.protocol === 'https:') return decoded.toString()
+      } catch {
+        /* fall back to the original URL */
+      }
+    }
+  }
+  return url.toString()
+}
+
+/** Resolves once the browser can actually display the image. */
+export function canLoadImage(url: string, timeoutMs = 8000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const image = new Image()
+    image.referrerPolicy = 'no-referrer'
+    let settled = false
+    const finish = (ok: boolean) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      resolve(ok)
+    }
+    const timer = window.setTimeout(() => finish(false), timeoutMs)
+    image.onload = () => finish(image.naturalWidth > 0)
+    image.onerror = () => finish(false)
+    image.src = url
+  })
+}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, ImagePlus, Loader2, Store, Tag, Trash2, X } from 'lucide-react'
+import { CalendarDays, ImageOff, ImagePlus, Link2, Loader2, Store, Tag, Trash2, X } from 'lucide-react'
 import type { Item, ShoppingList } from '../lib/types'
+import { canLoadImage, resolveImageLink } from '../lib/image'
 import { currencySymbol, formatDate, parsePriceInput, todayInput } from '../lib/utils'
 import { useApp } from '../state/AppContext'
 import { Avatar, CurrencyPicker, Modal, Switch } from './ui'
@@ -52,6 +53,11 @@ export function ItemDialog({
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [linkOpen, setLinkOpen] = useState(false)
+  const [linkValue, setLinkValue] = useState('')
+  const [linkError, setLinkError] = useState<string | null>(null)
+  const [linkLoading, setLinkLoading] = useState(false)
+  const [broken, setBroken] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -74,7 +80,16 @@ export function ItemDialog({
     }
     setError(null)
     setBusy(false)
+    setLinkOpen(false)
+    setLinkValue('')
+    setLinkError(null)
+    setLinkLoading(false)
+    setBroken(false)
   }, [open, mode, item])
+
+  useEffect(() => {
+    setBroken(false)
+  }, [draft.imageUrl])
 
   const update = <K extends keyof ItemDraft>(key: K, value: ItemDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }))
@@ -92,6 +107,26 @@ export function ItemDialog({
       setUploading(false)
       if (fileInput.current) fileInput.current.value = ''
     }
+  }
+
+  async function applyLink() {
+    const resolved = resolveImageLink(linkValue)
+    if (!resolved) {
+      setLinkError('Paste a link to an image first.')
+      return
+    }
+    setLinkLoading(true)
+    setLinkError(null)
+    const ok = await canLoadImage(resolved)
+    setLinkLoading(false)
+    if (!ok) {
+      setLinkError('That link did not load as an image. Try “Copy image address” from the picture itself.')
+      return
+    }
+    update('imageUrl', resolved)
+    setBroken(false)
+    setLinkOpen(false)
+    setLinkValue('')
   }
 
   async function submit() {
@@ -176,12 +211,18 @@ export function ItemDialog({
       >
         <div className="flex items-start gap-4">
           <div className="relative">
-            {draft.imageUrl ? (
+            {draft.imageUrl && !broken ? (
               <img
                 src={draft.imageUrl}
                 alt=""
+                onError={() => setBroken(true)}
                 className="h-[88px] w-[88px] rounded-2xl border border-line object-cover"
               />
+            ) : draft.imageUrl && broken ? (
+              <div className="flex h-[88px] w-[88px] flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-clay/40 bg-clay-soft/40 text-clay-deep">
+                <ImageOff size={18} />
+                <span className="text-[10px] font-medium">Link broken</span>
+              </div>
             ) : (
               <button
                 type="button"
@@ -234,6 +275,15 @@ export function ItemDialog({
                   Remove
                 </button>
               ) : null}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm px-2 text-[12px] text-muted hover:text-ink"
+                onClick={() => setLinkOpen((value) => !value)}
+                disabled={!canEdit}
+              >
+                <Link2 size={13} />
+                Paste a link
+              </button>
             </div>
             <input
               ref={fileInput}
@@ -244,6 +294,45 @@ export function ItemDialog({
             />
           </div>
         </div>
+
+        {linkOpen ? (
+          <div className="rounded-xl border border-line bg-paper/50 p-2.5">
+            <div className="flex items-center gap-1.5">
+              <Link2 size={14} className="shrink-0 text-muted" />
+              <input
+                className="field h-9 flex-1 text-[12.5px]"
+                placeholder="https://…/photo.jpg"
+                value={linkValue}
+                onChange={(event) => {
+                  setLinkValue(event.target.value)
+                  if (linkError) setLinkError(null)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    void applyLink()
+                  }
+                }}
+                disabled={!canEdit || linkLoading}
+                aria-label="Image link"
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm h-9 shrink-0"
+                onClick={() => void applyLink()}
+                disabled={!canEdit || linkLoading || !linkValue.trim()}
+              >
+                {linkLoading ? <Loader2 size={13} className="animate-spin" /> : null}
+                Use
+              </button>
+            </div>
+            <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted">
+              Right-click an image → “Copy image address”. Google Images result links are converted automatically;
+              some sites block hotlinking.
+            </p>
+            {linkError ? <p className="mt-1 text-[11px] font-medium text-clay-deep">{linkError}</p> : null}
+          </div>
+        ) : null}
 
         <div>
           <label className="label" htmlFor="item-note">

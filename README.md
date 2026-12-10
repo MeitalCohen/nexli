@@ -15,6 +15,9 @@ account. Arrange them however you like; Nexli keeps count.
 - **Items with detail** — photo, note, and a bought tick. Ticking something opens a small
   *where, when and how much* popup (skip it and add the details later), then moves the item
   to the top of the **Bought** group — last marked, first listed.
+- **Photos from a file or a link** — upload one, or paste an image URL (Google Images
+  result links are converted). The picture is previewed before saving, and a dead link is
+  flagged instead of silently failing.
 - **Shekels or dollars per item** — pick ₪ or $ when you record a price; the *Bought so
   far* card keeps a separate total for each currency.
 - **Find anything fast** — search your lists on the home page, or search inside a list by
@@ -354,6 +357,8 @@ rewrite rules.
   be priced in shekels or dollars, and the totals card shows one sum per currency.
 - **Names are unique per list**, checked in the interface and enforced by the database.
   Deleted items do not reserve their name, so you can re-add something you removed.
+- **Linked photos live at their source.** If a site deletes the picture or blocks
+  hotlinking, its thumbnail breaks — upload the file instead when it needs to last.
 - **Viewers** can open item details but cannot change anything; the API enforces this too,
   not just the UI.
 - **Deleting a list** removes it for everyone it was shared with.
