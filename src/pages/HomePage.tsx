@@ -13,6 +13,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { Archive, GripVertical, Plus, Search, Sparkles } from 'lucide-react'
 import type { ListSummary } from '../lib/types'
 import { cn, pluralize } from '../lib/utils'
+import { usePageTitle } from '../lib/title'
 import { useApp } from '../state/AppContext'
 import { ListCard } from '../components/ListCard'
 import { ListFormDialog } from '../components/ListFormDialog'
@@ -87,6 +88,7 @@ export function SortableListCard({
 
 export function HomePage() {
   const { lists, listsLoading, refreshLists, reorderLists, backend, notify, mode } = useApp()
+  usePageTitle()
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -152,12 +154,12 @@ export function HomePage() {
       <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-[11px] font-semibold tracking-[0.18em] text-clay uppercase">
-            {mode === 'local' ? 'Your browser collection' : 'Your collection'}
+            {mode === 'local' ? 'Your collection' : 'Your collection'}
           </p>
-          <h1 className="mt-1.5 text-[36px] leading-none sm:text-[44px]">Lists</h1>
+          <h1 className="mt-1.5 text-[36px] leading-none sm:text-[44px]">Your lists</h1>
           <p className="mt-2 max-w-md text-[13.5px] leading-relaxed text-muted">
             {activeLists.length
-              ? `${pluralize(activeLists.length, 'list')} · ${totals.items} things to gather · ${totals.bought} already bought.`
+              ? `${pluralize(activeLists.length, 'list')} · ${totals.items} things to get · ${totals.bought} already bought.`
               : 'Shopping lists, game shelves, birthday ideas — one tidy place for all of it.'}
           </p>
         </div>

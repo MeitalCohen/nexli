@@ -2,7 +2,7 @@
 # Spin up a throwaway Postgres, apply Supabase shims + schema, run access checks.
 set -euo pipefail
 PORT="${1:-55432}"
-NAME="gather-pg-test"
+NAME="tally-pg-test"
 
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run --rm -d --name "$NAME" -e POSTGRES_PASSWORD=postgres -p "$PORT:5432" postgres:16-alpine >/dev/null

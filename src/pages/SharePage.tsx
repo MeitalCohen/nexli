@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowUpRight, Eye, Loader2, Lock, Plus, Share2 } from 'lucide-react'
 import type { Item, Scope } from '../lib/types'
 import { contributorList, formatPrice, orderItems, withPositions } from '../lib/utils'
+import { usePageTitle } from '../lib/title'
 import { useApp } from '../state/AppContext'
 import { useListData } from '../hooks/useListData'
 import { ItemsList } from '../components/ItemsList'
@@ -14,6 +15,7 @@ export function SharePage({ token }: { token: string }) {
   const { backend, notify } = useApp()
   const scope = useMemo<Scope>(() => ({ kind: 'share', token }), [token])
   const { status, list, items, setItems, markBusy, error } = useListData(scope)
+  usePageTitle(list?.title)
 
   const [newTitle, setNewTitle] = useState('')
   const [adding, setAdding] = useState(false)
@@ -171,7 +173,7 @@ export function SharePage({ token }: { token: string }) {
           {status === 'error' ? error : 'The owner may have turned sharing off, or the link was copied incompletely.'}
         </p>
         <a href="#/" className="btn btn-secondary btn-md mt-5">
-          Go to Gather
+          Go to Tally
           <ArrowUpRight size={15} />
         </a>
       </div>
@@ -188,7 +190,7 @@ export function SharePage({ token }: { token: string }) {
           Shared list
         </span>
         <a href="#/" className="btn btn-ghost btn-sm text-muted">
-          Open Gather
+          Open Tally
           <ArrowUpRight size={14} />
         </a>
       </div>
@@ -313,7 +315,7 @@ export function SharePage({ token }: { token: string }) {
       />
 
       <p className="mt-8 text-center text-[11px] text-muted">
-        Shared with Gather · the owner controls who can edit
+        Shared with Tally · the owner controls who can edit
       </p>
     </div>
   )

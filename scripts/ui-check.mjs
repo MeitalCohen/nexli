@@ -6,7 +6,7 @@ import puppeteer from 'puppeteer-core'
 const BASE = process.argv[2] ?? 'http://localhost:5180'
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const SHOTS = path.resolve('.shots')
-const PROFILE = path.join(os.tmpdir(), 'gather-chrome-profile')
+const PROFILE = path.join(os.tmpdir(), 'tally-chrome-profile')
 
 rmSync(PROFILE, { recursive: true, force: true })
 mkdirSync(SHOTS, { recursive: true })
@@ -75,6 +75,20 @@ try {
   check('home lists the seeded lists', cards.length === 3, cards.join(' | '))
   check('home shows progress copy', (await page.content()).includes('bought · 6 total'))
 
+  // ------------------------------------------- old demo data survives the rename
+  const demoDb = await page.evaluate(() => localStorage.getItem('tally.local.v1'))
+  await page.evaluate((value) => {
+    localStorage.setItem('gather.local.v1', value)
+    localStorage.removeItem('tally.local.v1')
+  }, demoDb)
+  await page.reload({ waitUntil: 'networkidle2' })
+  await settle()
+  const migrated = await page.evaluate(
+    () => Boolean(localStorage.getItem('tally.local.v1')) && !localStorage.getItem('gather.local.v1'),
+  )
+  const migratedCards = await page.$$eval('article h3', (els) => els.length)
+  check('lists survive the rename migration', migrated && migratedCards === 3)
+
   // --------------------------------------------------------- reorder the lists
   const cardsBefore = await page.$$eval('article h3', (els) => els.map((el) => el.textContent?.trim() ?? ''))
   const listHandles = await page.$$('button[aria-label^="Reorder "]')
@@ -106,6 +120,7 @@ try {
   await settle()
   const title = await text('h1')
   check('opens the list', title === 'Board games', title)
+  check('the browser tab names the list', (await page.title()).includes('Board games · Tally'), await page.title())
   const rows = await page.$$('li')
   check('list renders six items', rows.length === 6, `${rows.length} rows`)
   await page.screenshot({ path: path.join(SHOTS, 'list.png'), fullPage: true })
@@ -310,7 +325,7 @@ try {
   await wait(900)
 
   const photo = await page.evaluate(async () => {
-    const db = JSON.parse(localStorage.getItem('gather.local.v1') ?? '{}')
+    const db = JSON.parse(localStorage.getItem('tally.local.v1') ?? '{}')
     const item = (db.items ?? []).find((entry) => entry.title === 'Big poster')
     if (!item?.imageUrl) return null
     const image = new Image()
@@ -354,6 +369,7 @@ try {
   await settle()
   const archiveText = await bodyText()
   check('the archive page lists it', archiveText.includes('Birthday for Noa'))
+  check('the browser tab names the archive', (await page.title()).includes('Archive · Tally'), await page.title())
   await page.screenshot({ path: path.join(SHOTS, 'archive.png'), fullPage: true })
 
   await clickByText('button', 'Restore')
@@ -361,7 +377,7 @@ try {
   check('restoring from the archive brings it back', (await bodyText()).includes('Birthday for Noa'))
 
   // ------------------------------------------------------------------ themes
-  await page.evaluate(() => localStorage.setItem('gather.theme', 'dark'))
+  await page.evaluate(() => localStorage.setItem('tally.theme', 'dark'))
   await page.reload({ waitUntil: 'networkidle2' })
   await settle()
   const themeAttr = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))

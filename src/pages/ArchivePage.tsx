@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react'
 import { Archive, ArchiveRestore, ArrowLeft, Trash2 } from 'lucide-react'
 import type { ListSummary } from '../lib/types'
 import { formatDate, pluralize } from '../lib/utils'
+import { usePageTitle } from '../lib/title'
 import { useApp } from '../state/AppContext'
 import { ConfirmDialog, EmojiTile, ProgressBar } from '../components/ui'
 
 export function ArchivePage() {
   const { lists, listsLoading, backend, notify } = useApp()
+  usePageTitle('Archive')
   const [deleting, setDeleting] = useState<ListSummary | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -65,7 +67,7 @@ export function ArchivePage() {
           </span>
           <h2 className="mt-5 text-[24px]">Nothing archived yet</h2>
           <p className="mx-auto mt-1.5 max-w-sm text-[13px] leading-relaxed text-muted">
-            Tick off every item on a list and Gather will offer to move it here — or use “Move to archive” in a list’s
+            Tick off every item on a list and Tally will offer to move it here — or use “Move to archive” in a list’s
             menu.
           </p>
           <a href="#/" className="btn btn-secondary btn-md mt-5">

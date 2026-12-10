@@ -48,7 +48,7 @@ export function DeletedItemsSection({
       >
         <span className="flex items-center gap-2">
           <Trash2 size={13} className="text-muted" />
-          <span className="text-[12px] font-semibold tracking-[0.12em] text-ink-2 uppercase">Deleted</span>
+          <span className="text-[12px] font-semibold tracking-[0.12em] text-ink-2 uppercase">Recently deleted</span>
           <span className="chip bg-card text-muted">{items.length}</span>
         </span>
         <span className="flex items-center gap-2 text-[11px] text-muted">

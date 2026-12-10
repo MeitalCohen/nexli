@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { Item, Scope } from '../lib/types'
 import { cn, contributorList, formatPrice, orderItems, pluralize, withPositions } from '../lib/utils'
+import { usePageTitle } from '../lib/title'
 import { useApp } from '../state/AppContext'
 import { useListData } from '../hooks/useListData'
 import { ItemsList } from '../components/ItemsList'
@@ -28,6 +29,7 @@ export function ListPage({ listId }: { listId: string }) {
   const { backend, notify } = useApp()
   const scope = useMemo<Scope>(() => ({ kind: 'own', listId }), [listId])
   const { status, list, items, setItems, setList, markBusy, error } = useListData(scope)
+  usePageTitle(list?.title)
 
   const [formOpen, setFormOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
@@ -141,7 +143,7 @@ export function ListPage({ listId }: { listId: string }) {
     markBusy(true)
     try {
       await backend.updateItem(scope, item.id, { deletedAt })
-      notify(`“${item.title}” moved to Deleted.`)
+      notify(`“${item.title}” moved to Recently deleted.`)
     } catch {
       notify('Could not delete that item.', 'error')
       setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, deletedAt: null } : entry)))
@@ -191,7 +193,7 @@ export function ListPage({ listId }: { listId: string }) {
     markBusy(true)
     try {
       await Promise.all(bought.map((item) => backend.updateItem(scope, item.id, { deletedAt })))
-      notify(`Moved ${pluralize(bought.length, 'bought item')} to Deleted.`)
+      notify(`Moved ${pluralize(bought.length, 'bought item')} to Recently deleted.`)
     } catch {
       notify('Could not move everything — reload to check.', 'error')
     } finally {
@@ -396,7 +398,7 @@ export function ListPage({ listId }: { listId: string }) {
             onClick={() => setConfirmClear(true)}
             className={cn('text-[11.5px] font-medium text-muted transition hover:text-clay')}
           >
-            Clear bought ({checked})
+            Tidy bought ({checked})
           </button>
         ) : null}
       </div>
@@ -435,7 +437,7 @@ export function ListPage({ listId }: { listId: string }) {
         <div className="rounded-3xl border border-dashed border-line-strong/70 bg-card/40 px-6 py-14 text-center">
           <span className="text-[30px]">{deletedItems.length ? '🗑️' : list.emoji}</span>
           <p className="mt-2 text-[15px] font-medium text-ink">
-            {deletedItems.length ? 'Everything here is in Deleted' : 'Nothing on this list yet'}
+            {deletedItems.length ? 'Everything here is in Recently deleted' : 'Nothing on this list yet'}
           </p>
           <p className="mx-auto mt-1 max-w-xs text-[12.5px] leading-relaxed text-muted">
             {deletedItems.length
@@ -527,8 +529,8 @@ export function ListPage({ listId }: { listId: string }) {
 
       <ConfirmDialog
         open={confirmClear}
-        title="Move the bought items to Deleted?"
-        description={`${pluralize(checked, 'checked item')} will leave the list and sit in the Deleted section for 30 days, then disappear for good.`}
+        title="Move the bought items to Recently deleted?"
+        description={`${pluralize(checked, 'checked item')} will leave the list and sit in the Recently deleted section for 30 days, then disappear for good.`}
         confirmLabel="Move them"
         onClose={() => setConfirmClear(false)}
         onConfirm={() => void clearBought()}

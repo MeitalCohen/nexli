@@ -15,7 +15,8 @@ import type {
 } from '../types'
 import { isPurgeable, nowIso, uid } from '../utils'
 
-const KEY = 'gather.local.v1'
+const KEY = 'tally.local.v1'
+const LEGACY_KEY = 'gather.local.v1'
 const LOCAL_USER: AppUser = { id: 'local-user', email: 'you@this-browser', name: 'You' }
 
 interface LocalDB {
@@ -33,9 +34,26 @@ function profileName(db: LocalDB): string {
   return db.profile?.name?.trim() || 'You'
 }
 
+function readStored(): string | null {
+  try {
+    const current = localStorage.getItem(KEY)
+    if (current) return current
+    // Carry demo lists over from the app's previous name.
+    const legacy = localStorage.getItem(LEGACY_KEY)
+    if (legacy) {
+      localStorage.setItem(KEY, legacy)
+      localStorage.removeItem(LEGACY_KEY)
+      return legacy
+    }
+  } catch {
+    /* storage can be unavailable */
+  }
+  return null
+}
+
 function readDB(): LocalDB {
   try {
-    const raw = localStorage.getItem(KEY)
+    const raw = readStored()
     if (!raw) return seedDB()
     const parsed = JSON.parse(raw) as LocalDB
     if (!parsed || !Array.isArray(parsed.lists) || !Array.isArray(parsed.items)) return seedDB()
@@ -54,7 +72,7 @@ function readDB(): LocalDB {
 
 function writeDB(db: LocalDB) {
   localStorage.setItem(KEY, JSON.stringify(db))
-  window.dispatchEvent(new Event('gather:local-change'))
+  window.dispatchEvent(new Event('tally:local-change'))
 }
 
 function seedDB(): LocalDB {
@@ -337,10 +355,10 @@ export const localBackend: Backend = {
 
   subscribeItems(_listId: string, onChange: () => void) {
     const handler = () => onChange()
-    window.addEventListener('gather:local-change', handler)
+    window.addEventListener('tally:local-change', handler)
     window.addEventListener('storage', handler)
     return () => {
-      window.removeEventListener('gather:local-change', handler)
+      window.removeEventListener('tally:local-change', handler)
       window.removeEventListener('storage', handler)
     }
   },

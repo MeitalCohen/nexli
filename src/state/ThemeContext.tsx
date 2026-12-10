@@ -11,12 +11,16 @@ import {
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type ResolvedTheme = 'light' | 'dark'
 
-const STORAGE_KEY = 'gather.theme'
+const STORAGE_KEY = 'tally.theme'
+const LEGACY_KEY = 'gather.theme'
 
 function readStored(): ThemeMode {
   try {
-    const value = localStorage.getItem(STORAGE_KEY)
-    if (value === 'light' || value === 'dark' || value === 'system') return value
+    const value = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_KEY)
+    if (value === 'light' || value === 'dark' || value === 'system') {
+      if (!localStorage.getItem(STORAGE_KEY)) localStorage.setItem(STORAGE_KEY, value)
+      return value
+    }
   } catch {
     /* storage can be unavailable */
   }

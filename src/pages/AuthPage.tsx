@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, Check, Loader2 } from 'lucide-react'
+import { usePageTitle } from '../lib/title'
 import { useApp } from '../state/AppContext'
 import { initials } from '../lib/utils'
 import { navigate } from '../lib/router'
@@ -21,6 +22,7 @@ function friendlyAuthError(message: string): string {
 export function AuthPage() {
   const { signIn, signUp, user } = useApp()
   const [mode, setMode] = useState<'signin' | 'signup'>('signin')
+  usePageTitle(mode === 'signin' ? 'Sign in' : 'Create an account')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -76,7 +78,7 @@ export function AuthPage() {
 
         <a href="#/" className="relative flex w-fit items-center gap-2.5">
           <Logo />
-          <span className="font-display text-[22px] font-semibold tracking-tight">gather</span>
+          <span className="font-display text-[22px] font-semibold tracking-tight">tally</span>
         </a>
 
         <div className="relative max-w-sm">
@@ -127,10 +129,10 @@ export function AuthPage() {
         <div className="w-full max-w-[22rem]">
           <div className="mb-8 flex items-center gap-2.5 lg:hidden">
             <Logo />
-            <span className="font-display text-[22px] font-semibold tracking-tight">gather</span>
+            <span className="font-display text-[22px] font-semibold tracking-tight">tally</span>
           </div>
 
-          <h2 className="text-[30px] leading-tight">{mode === 'signin' ? 'Welcome back' : 'Make an account'}</h2>
+          <h2 className="text-[30px] leading-tight">{mode === 'signin' ? 'Welcome back' : 'Create an account'}</h2>
           <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
             {mode === 'signin'
               ? 'Sign in to pick up your lists where you left them.'

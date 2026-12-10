@@ -153,7 +153,7 @@ export function ItemDialog({
                   onDelete()
                   onClose()
                 }}
-                title="Moves to Deleted for 30 days"
+                title="Moves to Recently deleted for 30 days"
               >
                 <Trash2 size={14} />
                 Delete
@@ -363,7 +363,7 @@ export function ItemDialog({
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[11px] text-muted">
-            {mode === 'edit' ? 'Deleted items stay in the list for 30 days.' : 'Photos are resized to keep lists light.'}
+            {mode === 'edit' ? 'Items you delete stay in Recently deleted for 30 days.' : 'Photos are resized to keep lists light.'}
           </p>
           <p className="hidden text-[11px] text-muted sm:block">Tip: press ⌘↵ to save.</p>
         </div>

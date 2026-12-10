@@ -3,6 +3,7 @@ import { ArrowUpRight, Link2, Loader2 } from 'lucide-react'
 import type { Item, ShoppingList } from '../lib/types'
 import type { SnapshotPayload } from '../lib/snapshot'
 import { decodeSnapshot, snapshotToItems } from '../lib/snapshot'
+import { usePageTitle } from '../lib/title'
 import { useApp } from '../state/AppContext'
 import { navigate } from '../lib/router'
 import { ListHeader } from '../components/ListHeader'
@@ -13,6 +14,7 @@ export function SnapshotPage({ payload }: { payload: string }) {
   const [snapshot, setSnapshot] = useState<SnapshotPayload | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'invalid'>('loading')
   const [importing, setImporting] = useState(false)
+  usePageTitle(snapshot?.title)
 
   useEffect(() => {
     let alive = true
@@ -50,7 +52,7 @@ export function SnapshotPage({ payload }: { payload: string }) {
           browser.
         </p>
         <a href="#/" className="btn btn-secondary btn-md mt-5">
-          Go to Gather
+          Go to Tally
           <ArrowUpRight size={15} />
         </a>
       </div>
@@ -95,7 +97,7 @@ export function SnapshotPage({ payload }: { payload: string }) {
           Shared copy
         </span>
         <a href="#/" className="btn btn-ghost btn-sm text-muted">
-          Open Gather
+          Open Tally
           <ArrowUpRight size={14} />
         </a>
       </div>
@@ -105,7 +107,7 @@ export function SnapshotPage({ payload }: { payload: string }) {
       <div className="mt-5 rounded-2xl border border-amber/30 bg-amber-soft/50 p-4">
         <p className="text-[13px] font-medium text-amber-ink">A snapshot, not a live list</p>
         <p className="mt-1 text-[12.5px] leading-relaxed text-amber-ink/85">
-          Someone sent you a copy of their Gather list. Ticking things here will not change theirs — save your own copy
+          Someone sent you a copy of their Tally list. Ticking things here will not change theirs — save your own copy
           to keep working on it.
         </p>
         <button
