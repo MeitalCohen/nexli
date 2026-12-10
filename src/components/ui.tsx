@@ -133,6 +133,7 @@ export interface MenuAction {
   onSelect: () => void
   danger?: boolean
   disabled?: boolean
+  selected?: boolean
 }
 
 export function Menu({
@@ -187,7 +188,8 @@ export function Menu({
               }}
             >
               {action.icon}
-              {action.label}
+              <span className="flex-1 truncate">{action.label}</span>
+              {action.selected ? <Check size={13} className="shrink-0 text-clay" /> : null}
             </button>
           ))}
         </div>

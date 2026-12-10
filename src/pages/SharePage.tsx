@@ -1,15 +1,29 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowUpRight, Eye, Loader2, Lock, Plus, Share2 } from 'lucide-react'
+import {
+  ArrowDownAZ,
+  ArrowUpDown,
+  ArrowUpRight,
+  CalendarPlus,
+  Eye,
+  GripVertical,
+  Loader2,
+  Lock,
+  Plus,
+  Search,
+  Share2,
+  X,
+} from 'lucide-react'
 import type { Item, Scope } from '../lib/types'
 import { contributorList, orderItems, withPositions } from '../lib/utils'
 import { usePageTitle } from '../lib/title'
 import { useApp } from '../state/AppContext'
 import { useListData } from '../hooks/useListData'
+import { useItemSort } from '../hooks/useItemSort'
 import { ItemsList } from '../components/ItemsList'
 import { ListHeader } from '../components/ListHeader'
 import { ItemDialog, type ItemDraft } from '../components/ItemDialog'
 import { PurchaseDialog } from '../components/PurchaseDialog'
-import { ConfirmDialog } from '../components/ui'
+import { ConfirmDialog, Menu } from '../components/ui'
 import { DeletedItemsSection } from '../components/DeletedItemsSection'
 import { SpentTotals } from '../components/SpentTotals'
 
@@ -24,6 +38,8 @@ export function SharePage({ token }: { token: string }) {
   const [dialog, setDialog] = useState<{ mode: 'new' | 'edit'; item: Item | null } | null>(null)
   const [purging, setPurging] = useState<Item | null>(null)
   const [purchase, setPurchase] = useState<Item | null>(null)
+  const [query, setQuery] = useState('')
+  const [sortMode, setSortMode] = useItemSort(token)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const canEdit = list?.role === 'editor'
@@ -35,6 +51,21 @@ export function SharePage({ token }: { token: string }) {
     .sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? ''))
   const checked = bought.length
   const contributors = useMemo(() => contributorList(items), [items])
+
+  const term = query.trim().toLowerCase()
+  const matches = (item: Item) => !term || item.title.toLowerCase().includes(term)
+  const sortedOpen = useMemo(() => {
+    if (sortMode === 'name') {
+      return [...toBuy].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+    }
+    if (sortMode === 'date') {
+      return [...toBuy].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    }
+    return toBuy
+  }, [sortMode, toBuy])
+  const visibleOpen = sortedOpen.filter(matches)
+  const visibleBought = bought.filter(matches)
+  const sortLabel = sortMode === 'manual' ? 'Manual' : sortMode === 'name' ? 'Name' : 'Date'
 
   async function addFromInput(event: FormEvent) {
     event.preventDefault()
@@ -188,7 +219,7 @@ export function SharePage({ token }: { token: string }) {
             : 'It may have been opened already, turned off by the owner, or copied incompletely.'}
         </p>
         <a href="#/" className="btn btn-secondary btn-md mt-5">
-          Go to Tally
+          Go to Nexli
           <ArrowUpRight size={15} />
         </a>
       </div>
@@ -205,7 +236,7 @@ export function SharePage({ token }: { token: string }) {
           Shared list
         </span>
         <a href="#/" className="btn btn-ghost btn-sm text-muted">
-          Open Tally
+          Open Nexli
           <ArrowUpRight size={14} />
         </a>
       </div>
@@ -250,33 +281,94 @@ export function SharePage({ token }: { token: string }) {
         </div>
       )}
 
-      <div className="mt-6 mb-2.5 flex items-center justify-between px-1">
+      <div className="mt-4 flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className="field h-9 rounded-full bg-card pr-9 pl-9 text-[13px]"
+            placeholder="Search this list…"
+            aria-label="Search items"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              className="absolute top-1/2 right-2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted transition hover:bg-paper-2 hover:text-ink"
+              aria-label="Clear search"
+            >
+              <X size={13} />
+            </button>
+          ) : null}
+        </div>
+        <Menu
+          trigger={
+            <button type="button" className="btn btn-secondary btn-sm h-9 shrink-0 gap-1.5" aria-label="Sort items">
+              <ArrowUpDown size={14} />
+              <span className="hidden sm:inline">{sortLabel}</span>
+            </button>
+          }
+          actions={[
+            {
+              label: 'Manual order',
+              icon: <GripVertical size={14} />,
+              selected: sortMode === 'manual',
+              onSelect: () => setSortMode('manual'),
+            },
+            {
+              label: 'Name (A–Z)',
+              icon: <ArrowDownAZ size={14} />,
+              selected: sortMode === 'name',
+              onSelect: () => setSortMode('name'),
+            },
+            {
+              label: 'Date added',
+              icon: <CalendarPlus size={14} />,
+              selected: sortMode === 'date',
+              onSelect: () => setSortMode('date'),
+            },
+          ]}
+        />
+      </div>
+
+      <div className="mt-4 mb-2.5 flex items-center justify-between px-1">
         <p className="text-[11px] font-semibold tracking-[0.14em] text-muted uppercase">
-          {activeItems.length ? `${activeItems.length} items` : 'Items'}
+          {activeItems.length
+            ? term
+              ? `${visibleOpen.length + visibleBought.length} of ${activeItems.length} items`
+              : `${activeItems.length} items`
+            : 'Items'}
         </p>
       </div>
 
-      {activeItems.length ? (
+      {activeItems.length === 0 ? (
+        <div className="rounded-3xl border border-dashed border-line-strong/70 bg-card/40 px-6 py-14 text-center">
+          <span className="text-[30px]">{list.emoji}</span>
+          <p className="mt-2 text-[15px] font-medium text-ink">Nothing on this list yet</p>
+        </div>
+      ) : (
         <>
-          {toBuy.length ? (
+          {visibleOpen.length ? (
             <ItemsList
-              items={toBuy}
+              items={visibleOpen}
               list={list}
               canEdit={canEdit}
+              sortable={sortMode === 'manual' && !term}
               onToggle={toggle}
               onOpen={(item) => setDialog({ mode: 'edit', item })}
               onReorder={(ids) => reorderSection('buy', ids)}
             />
           ) : null}
-          {bought.length ? (
+          {visibleBought.length ? (
             <>
               <div className="mt-5 mb-2 flex items-center gap-2.5 px-1">
                 <span className="text-[10.5px] font-semibold tracking-[0.14em] text-muted uppercase">Bought</span>
                 <span className="h-px flex-1 bg-line" />
-                <span className="text-[11px] tabular-nums text-muted">{bought.length}</span>
+                <span className="text-[11px] tabular-nums text-muted">{visibleBought.length}</span>
               </div>
               <ItemsList
-                items={bought}
+                items={visibleBought}
                 list={list}
                 canEdit={canEdit}
                 sortable={false}
@@ -286,12 +378,16 @@ export function SharePage({ token }: { token: string }) {
               />
             </>
           ) : null}
+          {visibleOpen.length === 0 && visibleBought.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-line-strong/70 bg-card/40 px-6 py-14 text-center">
+              <span className="text-[26px]">🔎</span>
+              <p className="mt-2 text-[15px] font-medium text-ink">No items match “{query.trim()}”</p>
+              <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={() => setQuery('')}>
+                Clear search
+              </button>
+            </div>
+          ) : null}
         </>
-      ) : (
-        <div className="rounded-3xl border border-dashed border-line-strong/70 bg-card/40 px-6 py-14 text-center">
-          <span className="text-[30px]">{list.emoji}</span>
-          <p className="mt-2 text-[15px] font-medium text-ink">Nothing on this list yet</p>
-        </div>
       )}
 
       <DeletedItemsSection
@@ -340,7 +436,7 @@ export function SharePage({ token }: { token: string }) {
       />
 
       <p className="mt-8 text-center text-[11px] text-muted">
-        Shared with Tally · the owner controls who can edit
+        Shared with Nexli · the owner controls who can edit
       </p>
     </div>
   )

@@ -15,8 +15,9 @@ import type {
 } from '../types'
 import { isPurgeable, nowIso, uid } from '../utils'
 
-const KEY = 'tally.local.v1'
-const LEGACY_KEY = 'gather.local.v1'
+const KEY = 'nexli.local.v1'
+/** The app has been renamed before; carry demo data over from either old key. */
+const LEGACY_KEYS = ['tally.local.v1', 'gather.local.v1']
 const LOCAL_USER: AppUser = { id: 'local-user', email: 'you@this-browser', name: 'You' }
 
 interface LocalDB {
@@ -38,11 +39,11 @@ function readStored(): string | null {
   try {
     const current = localStorage.getItem(KEY)
     if (current) return current
-    // Carry demo lists over from the app's previous name.
-    const legacy = localStorage.getItem(LEGACY_KEY)
-    if (legacy) {
+    for (const legacyKey of LEGACY_KEYS) {
+      const legacy = localStorage.getItem(legacyKey)
+      if (!legacy) continue
       localStorage.setItem(KEY, legacy)
-      localStorage.removeItem(LEGACY_KEY)
+      localStorage.removeItem(legacyKey)
       return legacy
     }
   } catch {
@@ -72,7 +73,7 @@ function readDB(): LocalDB {
 
 function writeDB(db: LocalDB) {
   localStorage.setItem(KEY, JSON.stringify(db))
-  window.dispatchEvent(new Event('tally:local-change'))
+  window.dispatchEvent(new Event('nexli:local-change'))
 }
 
 function seedDB(): LocalDB {
@@ -374,10 +375,10 @@ export const localBackend: Backend = {
 
   subscribeItems(_listId: string, onChange: () => void) {
     const handler = () => onChange()
-    window.addEventListener('tally:local-change', handler)
+    window.addEventListener('nexli:local-change', handler)
     window.addEventListener('storage', handler)
     return () => {
-      window.removeEventListener('tally:local-change', handler)
+      window.removeEventListener('nexli:local-change', handler)
       window.removeEventListener('storage', handler)
     }
   },

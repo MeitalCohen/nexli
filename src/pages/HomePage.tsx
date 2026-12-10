@@ -10,7 +10,7 @@ import {
 } from '@dnd-kit/core'
 import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Archive, GripVertical, Plus, Search, Sparkles } from 'lucide-react'
+import { Archive, GripVertical, Plus, Search, Sparkles, X } from 'lucide-react'
 import type { ListSummary } from '../lib/types'
 import { cn, pluralize } from '../lib/utils'
 import { usePageTitle } from '../lib/title'
@@ -178,16 +178,26 @@ export function HomePage() {
         </div>
       </div>
 
-      {activeLists.length >= 3 ? (
+      {activeLists.length > 0 ? (
         <div className="relative mt-7 max-w-sm">
           <Search size={15} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted" />
           <input
-            className="field rounded-full bg-card pl-9"
-            placeholder="Find a list…"
+            className="field rounded-full bg-card pr-9 pl-9"
+            placeholder="Search lists…"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            aria-label="Find a list"
+            aria-label="Search lists"
           />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted transition hover:bg-paper-2 hover:text-ink"
+              aria-label="Clear search"
+            >
+              <X size={13} />
+            </button>
+          ) : null}
         </div>
       ) : null}
 

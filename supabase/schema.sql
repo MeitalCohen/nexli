@@ -1,5 +1,5 @@
 -- ============================================================================
---  Tally — database schema, access rules and sharing functions
+--  Nexli — database schema, access rules and sharing functions
 --  Paste this whole file into Supabase → SQL Editor → Run. It is idempotent.
 -- ============================================================================
 
@@ -624,7 +624,12 @@ begin
     exception when others then
       null;
     end;
-    perform cron.schedule('tally-purge-deleted', '20 3 * * *', 'select public.purge_deleted_items();');
+    begin
+      perform cron.unschedule('tally-purge-deleted');
+    exception when others then
+      null;
+    end;
+    perform cron.schedule('nexli-purge-deleted', '20 3 * * *', 'select public.purge_deleted_items();');
   end if;
 exception when others then
   raise notice 'Could not schedule the deleted-items purge: %', sqlerrm;

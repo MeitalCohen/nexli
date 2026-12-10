@@ -1,11 +1,11 @@
 import { useEffect } from 'react'
 
-const BASE = 'Tally — every list, one calm place'
+const BASE = 'Nexli — every list, one calm place'
 
 /** Keeps the browser tab in step with whatever the person is looking at. */
 export function usePageTitle(title?: string | null) {
   useEffect(() => {
-    document.title = title ? `${title} · Tally` : BASE
+    document.title = title ? `${title} · Nexli` : BASE
     return () => {
       document.title = BASE
     }

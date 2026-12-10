@@ -141,7 +141,7 @@ export function AuthPage() {
 
         <a href="#/" className="relative flex w-fit items-center gap-2.5">
           <Logo />
-          <span className="font-display text-[22px] font-semibold tracking-tight">tally</span>
+          <span className="font-display text-[22px] font-semibold tracking-tight">Nexli</span>
         </a>
 
         <div className="relative max-w-sm">
@@ -192,7 +192,7 @@ export function AuthPage() {
         <div className="w-full max-w-[22rem]">
           <div className="mb-8 flex items-center gap-2.5 lg:hidden">
             <Logo />
-            <span className="font-display text-[22px] font-semibold tracking-tight">tally</span>
+            <span className="font-display text-[22px] font-semibold tracking-tight">Nexli</span>
           </div>
 
           <h2 className="text-[30px] leading-tight">{mode === 'signin' ? 'Welcome back' : 'Create an account'}</h2>

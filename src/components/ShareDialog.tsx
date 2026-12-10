@@ -330,7 +330,7 @@ export function ShareDialog({
                         WhatsApp
                       </a>
                       <a
-                        href={`mailto:?subject=${encodeURIComponent(`Tally list: ${list.title}`)}&body=${encodeURIComponent(shareText)}`}
+                        href={`mailto:?subject=${encodeURIComponent(`Nexli list: ${list.title}`)}&body=${encodeURIComponent(shareText)}`}
                         className="btn btn-secondary btn-sm flex-1"
                       >
                         <Mail size={13} />
@@ -393,7 +393,7 @@ export function ShareDialog({
                 WhatsApp
               </a>
               <a
-                href={`mailto:?subject=${encodeURIComponent(`Tally list: ${list.title}`)}&body=${encodeURIComponent(shareText)}`}
+                href={`mailto:?subject=${encodeURIComponent(`Nexli list: ${list.title}`)}&body=${encodeURIComponent(shareText)}`}
                 className="btn btn-secondary btn-sm flex-1"
               >
                 <Mail size={13} />

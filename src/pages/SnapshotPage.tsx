@@ -52,7 +52,7 @@ export function SnapshotPage({ payload }: { payload: string }) {
           browser.
         </p>
         <a href="#/" className="btn btn-secondary btn-md mt-5">
-          Go to Tally
+          Go to Nexli
           <ArrowUpRight size={15} />
         </a>
       </div>
@@ -97,7 +97,7 @@ export function SnapshotPage({ payload }: { payload: string }) {
           Shared copy
         </span>
         <a href="#/" className="btn btn-ghost btn-sm text-muted">
-          Open Tally
+          Open Nexli
           <ArrowUpRight size={14} />
         </a>
       </div>
@@ -107,7 +107,7 @@ export function SnapshotPage({ payload }: { payload: string }) {
       <div className="mt-5 rounded-2xl border border-amber/30 bg-amber-soft/50 p-4">
         <p className="text-[13px] font-medium text-amber-ink">A snapshot, not a live list</p>
         <p className="mt-1 text-[12.5px] leading-relaxed text-amber-ink/85">
-          Someone sent you a copy of their Tally list. Ticking things here will not change theirs — save your own copy
+          Someone sent you a copy of their Nexli list. Ticking things here will not change theirs — save your own copy
           to keep working on it.
         </p>
         <button

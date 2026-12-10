@@ -11,14 +11,17 @@ import {
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type ResolvedTheme = 'light' | 'dark'
 
-const STORAGE_KEY = 'tally.theme'
-const LEGACY_KEY = 'gather.theme'
+const STORAGE_KEY = 'nexli.theme'
+/** Theme choices from the app's previous names, kept so the setting survives. */
+const LEGACY_KEYS = ['tally.theme', 'gather.theme']
 
 function readStored(): ThemeMode {
   try {
-    const value = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_KEY)
-    if (value === 'light' || value === 'dark' || value === 'system') {
-      if (!localStorage.getItem(STORAGE_KEY)) localStorage.setItem(STORAGE_KEY, value)
+    for (const key of [STORAGE_KEY, ...LEGACY_KEYS]) {
+      const value = localStorage.getItem(key)
+      if (value !== 'light' && value !== 'dark' && value !== 'system') continue
+      if (key !== STORAGE_KEY) localStorage.removeItem(key)
+      localStorage.setItem(STORAGE_KEY, value)
       return value
     }
   } catch {

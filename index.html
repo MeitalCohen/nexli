@@ -3,17 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Tally — every list, one calm place</title>
+    <title>Nexli — every list, one calm place</title>
     <meta
       name="description"
-      content="Tally keeps your shopping lists and collections in one place: photos, notes, prices and who bought what. Share a list with anyone — view only or full edit."
+      content="Nexli keeps your shopping lists and collections in one place: photos, notes, prices and who bought what. Share a list with anyone — view only or full edit."
     />
     <meta name="theme-color" content="#fbf8f3" />
     <script>
       // Set the theme before the first paint so there is no white flash.
       (function () {
         try {
-          var stored = localStorage.getItem('tally.theme') || localStorage.getItem('gather.theme') || 'system';
+          var stored = localStorage.getItem('nexli.theme') || localStorage.getItem('tally.theme') || localStorage.getItem('gather.theme') || 'system';
           var dark = stored === 'dark' || (stored === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
           var root = document.documentElement;
           root.setAttribute('data-theme', dark ? 'dark' : 'light');

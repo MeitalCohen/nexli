@@ -25,9 +25,9 @@ export function TopBar({ minimal = false }: { minimal?: boolean }) {
   return (
     <header className="sticky top-0 z-40 border-b border-line/70 bg-paper/85 backdrop-blur-md">
       <div className="mx-auto flex h-[62px] w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-        <a href="#/" className="flex items-center gap-2.5" aria-label="Tally home">
+        <a href="#/" className="flex items-center gap-2.5" aria-label="Nexli home">
           <Logo />
-          <span className="font-display text-[21px] font-semibold tracking-tight text-ink">tally</span>
+          <span className="font-display text-[21px] font-semibold tracking-tight text-ink">Nexli</span>
         </a>
 
         {!minimal ? (

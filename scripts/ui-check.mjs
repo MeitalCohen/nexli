@@ -6,7 +6,7 @@ import puppeteer from 'puppeteer-core'
 const BASE = process.argv[2] ?? 'http://localhost:5180'
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const SHOTS = path.resolve('.shots')
-const PROFILE = path.join(os.tmpdir(), 'tally-chrome-profile')
+const PROFILE = path.join(os.tmpdir(), 'nexli-chrome-profile')
 
 rmSync(PROFILE, { recursive: true, force: true })
 mkdirSync(SHOTS, { recursive: true })
@@ -75,19 +75,37 @@ try {
   check('home lists the seeded lists', cards.length === 3, cards.join(' | '))
   check('home shows progress copy', (await page.content()).includes('bought · 6 total'))
 
-  // ------------------------------------------- old demo data survives the rename
-  const demoDb = await page.evaluate(() => localStorage.getItem('tally.local.v1'))
-  await page.evaluate((value) => {
-    localStorage.setItem('gather.local.v1', value)
-    localStorage.removeItem('tally.local.v1')
-  }, demoDb)
-  await page.reload({ waitUntil: 'networkidle2' })
-  await settle()
-  const migrated = await page.evaluate(
-    () => Boolean(localStorage.getItem('tally.local.v1')) && !localStorage.getItem('gather.local.v1'),
-  )
-  const migratedCards = await page.$$eval('article h3', (els) => els.length)
-  check('lists survive the rename migration', migrated && migratedCards === 3)
+  // ------------------------------------------------------- search the lists
+  await page.type('input[aria-label="Search lists"]', 'groc')
+  await wait(350)
+  const filteredCards = await page.$$eval('article h3', (els) => els.map((el) => el.textContent?.trim() ?? ''))
+  check('searching filters the list cards', filteredCards.length === 1 && filteredCards[0] === 'Weekly groceries', filteredCards.join(', '))
+  await page.click('button[aria-label="Clear search"]')
+  await wait(300)
+  const restoredCards = await page.$$eval('article h3', (els) => els.length)
+  check('clearing the search shows every list', restoredCards === 3, `${restoredCards} cards`)
+
+  // ---------------------------------------- old demo data survives the rename
+  // Move the seeded data back to each previous name and check it migrates.
+  for (const oldKey of ['tally.local.v1', 'gather.local.v1']) {
+    const demoDb = await page.evaluate(() => localStorage.getItem('nexli.local.v1'))
+    await page.evaluate(
+      (key, value) => {
+        localStorage.setItem(key, value)
+        localStorage.removeItem('nexli.local.v1')
+      },
+      oldKey,
+      demoDb,
+    )
+    await page.reload({ waitUntil: 'networkidle2' })
+    await settle()
+    const migrated = await page.evaluate(
+      (key) => Boolean(localStorage.getItem('nexli.local.v1')) && !localStorage.getItem(key),
+      oldKey,
+    )
+    const migratedCards = await page.$$eval('article h3', (els) => els.length)
+    check(`lists survive the rename migration from ${oldKey}`, migrated && migratedCards === 3)
+  }
 
   // --------------------------------------------------------- reorder the lists
   const cardsBefore = await page.$$eval('article h3', (els) => els.map((el) => el.textContent?.trim() ?? ''))
@@ -133,7 +151,7 @@ try {
     (await totalsText()).includes('₪120') && (await totalsText()).includes('$44.90'),
     await totalsText(),
   )
-  check('the browser tab names the list', (await page.title()).includes('Board games · Tally'), await page.title())
+  check('the browser tab names the list', (await page.title()).includes('Board games · Nexli'), await page.title())
   const rows = await page.$$('li')
   check('list renders six items', rows.length === 6, `${rows.length} rows`)
   await page.screenshot({ path: path.join(SHOTS, 'list.png'), fullPage: true })
@@ -248,6 +266,54 @@ try {
     return row?.textContent ?? ''
   }, nextTitle)
   check('the popup saves where and how much', savedRow.includes('eBay') && savedRow.includes('$12'), savedRow.trim())
+
+  // --------------------------------------------------- sort and search items
+  const openTitles = () =>
+    page.$$eval('li', (els) =>
+      els
+        .filter((el) => el.querySelector('[role="checkbox"]')?.getAttribute('aria-checked') === 'false')
+        .map((el) => el.querySelector('p')?.textContent?.trim() ?? ''),
+    )
+
+  await page.click('button[aria-label="Sort items"]')
+  await clickByText('button', 'Name (A–Z)')
+  await wait(350)
+  const nameOrder = await openTitles()
+  const alphabetical = [...nameOrder].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+  check('open items can be sorted by name', nameOrder.join('|') === alphabetical.join('|'), nameOrder.join(', '))
+
+  await page.click('button[aria-label="Sort items"]')
+  await clickByText('button', 'Date added')
+  await wait(350)
+  const dateOrder = await openTitles()
+  check(
+    'open items can be sorted by date added',
+    dateOrder[0] === 'Everdell' && dateOrder.join('|') !== nameOrder.join('|'),
+    dateOrder.join(', '),
+  )
+
+  await page.click('button[aria-label="Sort items"]')
+  await clickByText('button', 'Manual order')
+  await wait(300)
+
+  await page.type('input[aria-label="Search items"]', 'cat')
+  await wait(350)
+  const openMatch = await page.$$eval('li', (els) => els.map((el) => el.querySelector('p')?.textContent?.trim() ?? ''))
+  check('searching filters the open items', openMatch.length === 1 && openMatch[0] === 'Catan', openMatch.join(', '))
+
+  await page.click('input[aria-label="Search items"]')
+  await page.keyboard.press('End')
+  for (let i = 0; i < 12; i++) await page.keyboard.press('Backspace')
+  await page.type('input[aria-label="Search items"]', 'ticket')
+  await wait(350)
+  const boughtMatch = await page.$$eval('li', (els) => els.map((el) => el.querySelector('p')?.textContent?.trim() ?? ''))
+  check(
+    'searching also finds bought items',
+    boughtMatch.length === 1 && boughtMatch[0] === 'Ticket to Ride',
+    boughtMatch.join(', '),
+  )
+  await page.click('button[aria-label="Clear search"]')
+  await wait(300)
 
   // ------------------------------------------------------------- item dialog
   await clickByText('li [role="button"]', 'Catan')
@@ -373,7 +439,7 @@ try {
   await wait(900)
 
   const photo = await page.evaluate(async () => {
-    const db = JSON.parse(localStorage.getItem('tally.local.v1') ?? '{}')
+    const db = JSON.parse(localStorage.getItem('nexli.local.v1') ?? '{}')
     const item = (db.items ?? []).find((entry) => entry.title === 'Big poster')
     if (!item?.imageUrl) return null
     const image = new Image()
@@ -435,7 +501,7 @@ try {
   await settle()
   const archiveText = await bodyText()
   check('the archive page lists it', archiveText.includes('Birthday for Noa'))
-  check('the browser tab names the archive', (await page.title()).includes('Archive · Tally'), await page.title())
+  check('the browser tab names the archive', (await page.title()).includes('Archive · Nexli'), await page.title())
   await page.screenshot({ path: path.join(SHOTS, 'archive.png'), fullPage: true })
 
   await clickByText('button', 'Restore')
@@ -443,7 +509,7 @@ try {
   check('restoring from the archive brings it back', (await bodyText()).includes('Birthday for Noa'))
 
   // ------------------------------------------------------------------ themes
-  await page.evaluate(() => localStorage.setItem('tally.theme', 'dark'))
+  await page.evaluate(() => localStorage.setItem('nexli.theme', 'dark'))
   await page.reload({ waitUntil: 'networkidle2' })
   await settle()
   const themeAttr = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))

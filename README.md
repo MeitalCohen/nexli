@@ -1,9 +1,9 @@
-# Tally
+# Nexli
 
 Shopping lists for the things you actually collect — board games, groceries, birthday
 presents. Each list has a name and a subject, items with photos and notes, a "bought" tick
 with store / date / price, drag-to-reorder, and sharing that works for people without an
-account. Arrange them however you like; Tally keeps count.
+account. Arrange them however you like; Nexli keeps count.
 
 ![The lists overview](docs/home.png)
 
@@ -17,10 +17,14 @@ account. Arrange them however you like; Tally keeps count.
   to the top of the **Bought** group — last marked, first listed.
 - **Shekels or dollars per item** — pick ₪ or $ when you record a price; the *Bought so
   far* card keeps a separate total for each currency.
+- **Find anything fast** — search your lists on the home page, or search inside a list by
+  name (bought and open items alike).
+- **Sort the open items** — by name (A–Z) or by when they were added; bought items keep
+  their newest-first order.
 - **Rearrange anything** — drag the handle, or use the keyboard (space, arrows).
 - **Nothing disappears by accident** — deleting an item moves it to the list's **Deleted**
   section, crossed out at the end of the list, for 30 days. Restore it, or remove it for good.
-- **An archive for finished lists** — when the last item is ticked off, Tally asks whether to
+- **An archive for finished lists** — when the last item is ticked off, Nexli asks whether to
   move the list to the archive. Archived lists have their own page and come back in one click.
 - **Light and dark** — follows your system by default, with a one-tap toggle in the top bar.
 - **Who made it, and when** — every list records its creator and creation date, and shows
@@ -130,6 +134,14 @@ Lists carry their own little history:
 Under the hood the database stamps the author from the signed-in token with a trigger, so a
 client cannot claim to be someone else. Lists created before this feature get their owner
 name backfilled from their account; older items stay unattributed.
+
+## Finding and sorting
+
+- The search box on the home page filters list cards as you type, by name or subject.
+- Inside a list, the search box filters **both** open and bought items by name.
+- The sort control beside it applies to **open items only**: *Manual order* (drag as you
+  like), *Name (A–Z)*, or *Date added* (newest first). Bought items always follow the
+  "last marked first" rule. The choice is remembered per list.
 
 ## Marking something as bought
 

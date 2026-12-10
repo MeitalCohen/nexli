@@ -11,7 +11,7 @@ const [, , url, out, theme = 'light', width = '1440', height = '1000', full = 't
 const browser = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true,
-  userDataDir: path.join(os.tmpdir(), 'tally-chrome-profile'),
+  userDataDir: path.join(os.tmpdir(), 'nexli-chrome-profile'),
   args: ['--no-sandbox', '--disable-breakpad', '--disable-crash-reporter', '--hide-scrollbars'],
   defaultViewport: { width: Number(width), height: Number(height), deviceScaleFactor: 2 },
 })
@@ -19,7 +19,7 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage()
 await page.evaluateOnNewDocument((value) => {
   try {
-    localStorage.setItem('tally.theme', value)
+    localStorage.setItem('nexli.theme', value)
   } catch {
     /* ignore */
   }

@@ -67,7 +67,7 @@ export function ArchivePage() {
           </span>
           <h2 className="mt-5 text-[24px]">Nothing archived yet</h2>
           <p className="mx-auto mt-1.5 max-w-sm text-[13px] leading-relaxed text-muted">
-            Tick off every item on a list and Tally will offer to move it here — or use “Move to archive” in a list’s
+            Tick off every item on a list and Nexli will offer to move it here — or use “Move to archive” in a list’s
             menu.
           </p>
           <a href="#/" className="btn btn-secondary btn-md mt-5">
