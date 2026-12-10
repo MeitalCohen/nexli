@@ -15,3 +15,28 @@ export const supabase: SupabaseClient | null = cloudEnabled
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
     })
   : null
+
+export interface ProviderAvailability {
+  google: boolean
+  facebook: boolean
+}
+
+/**
+ * Supabase exposes which external providers are enabled at /auth/v1/settings.
+ * If the check fails we assume they are available and let the click explain.
+ */
+export async function getProviderAvailability(): Promise<ProviderAvailability> {
+  const fallback = { google: true, facebook: true }
+  if (!url || !anonKey) return fallback
+  try {
+    const response = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: anonKey } })
+    if (!response.ok) return fallback
+    const data = (await response.json()) as { external?: Record<string, boolean> }
+    return {
+      google: Boolean(data.external?.google),
+      facebook: Boolean(data.external?.facebook),
+    }
+  } catch {
+    return fallback
+  }
+}

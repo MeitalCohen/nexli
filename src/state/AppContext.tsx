@@ -12,7 +12,7 @@ import type { Backend, SignUpResult } from '../lib/backend'
 import { cloudBackend } from '../lib/backends/cloud'
 import { localBackend } from '../lib/backends/local'
 import { cloudEnabled } from '../lib/supabase'
-import type { AppUser, ListSummary } from '../lib/types'
+import type { AppUser, ListSummary, OAuthProvider } from '../lib/types'
 import { uid } from '../lib/utils'
 
 type Tone = 'default' | 'success' | 'error'
@@ -30,6 +30,7 @@ interface AppContextValue {
   authReady: boolean
   signIn: (email: string, password: string) => Promise<void>
   signUp: (email: string, password: string, name: string) => Promise<SignUpResult>
+  signInWithProvider: (provider: OAuthProvider) => Promise<void>
   signOut: () => Promise<void>
   updateProfileName: (name: string) => Promise<void>
   lists: ListSummary[]
@@ -152,6 +153,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           notify('Your account is ready.')
         }
         return result
+      },
+      signInWithProvider: async (provider) => {
+        await backend.signInWithProvider(provider)
       },
       signOut: async () => {
         await backend.signOut()

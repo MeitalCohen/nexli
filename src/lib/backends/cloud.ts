@@ -3,6 +3,7 @@ import { compressImage } from '../image'
 import { supabase } from '../supabase'
 import type {
   AppUser,
+  OAuthProvider,
   Item,
   ItemPatch,
   ListPatch,
@@ -21,6 +22,13 @@ import { isPurgeable, uid } from '../utils'
 function sb() {
   if (!supabase) throw new Error('Supabase is not configured.')
   return supabase
+}
+
+/** Providers use different keys for the display name. */
+function profileNameOf(metadata: Record<string, unknown> | undefined | null): string | null {
+  if (!metadata) return null
+  const candidate = metadata.name ?? metadata.full_name ?? metadata.preferred_username
+  return typeof candidate === 'string' && candidate.trim() ? candidate.trim() : null
 }
 
 interface SharePayload {
@@ -197,13 +205,15 @@ export const cloudBackend: Backend = {
   async currentUser(): Promise<AppUser | null> {
     const { data } = await sb().auth.getSession()
     const user = data.session?.user
-    return user ? { id: user.id, email: user.email ?? '', name: (user.user_metadata?.name as string) ?? null } : null
+    return user
+      ? { id: user.id, email: user.email ?? '', name: profileNameOf(user.user_metadata) }
+      : null
   },
 
   onAuthStateChange(cb) {
     const { data } = sb().auth.onAuthStateChange((_event, session) => {
       const user = session?.user
-      cb(user ? { id: user.id, email: user.email ?? '', name: (user.user_metadata?.name as string) ?? null } : null)
+      cb(user ? { id: user.id, email: user.email ?? '', name: profileNameOf(user.user_metadata) } : null)
     })
     return () => data.subscription.unsubscribe()
   },
@@ -211,6 +221,14 @@ export const cloudBackend: Backend = {
   async signIn(email, password) {
     const { error } = await sb().auth.signInWithPassword({ email: email.trim(), password })
     if (error) fail('Could not sign you in', error)
+  },
+
+  async signInWithProvider(provider: OAuthProvider): Promise<void> {
+    const { error } = await sb().auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: `${window.location.origin}${window.location.pathname}` },
+    })
+    if (error) fail('Could not start that sign-in', error)
   },
 
   async signUp(email, password, name): Promise<SignUpResult> {

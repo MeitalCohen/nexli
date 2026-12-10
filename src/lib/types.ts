@@ -1,5 +1,7 @@
 export type Role = 'owner' | 'editor' | 'viewer'
 
+export type OAuthProvider = 'google' | 'facebook'
+
 export type ListColor = 'clay' | 'sage' | 'amber' | 'ocean' | 'plum' | 'ink'
 
 export interface AppUser {

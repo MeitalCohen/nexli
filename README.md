@@ -166,6 +166,36 @@ When every item on a list is ticked, a prompt offers to **move the list to the a
 Archive lives at `#/archive` and lists can be restored from there or deleted for good.
 Archiving is an owner action, so shared lists can't be archived by an editor by accident.
 
+## Sign-in methods
+
+The sign-in screen offers **Google**, **Facebook** and **email + password**. Email works as
+soon as the app is connected to Supabase (with "Confirm email" off, accounts are usable
+immediately). Social sign-in is created on first use — no separate sign-up step.
+
+![Sign-in with Google, Facebook or email](docs/auth.png)
+
+**Google**
+
+1. In [Google Cloud Console](https://console.cloud.google.com/) → APIs & Services →
+   Credentials → Create credentials → OAuth client ID → Web application.
+2. Authorised redirect URI: `https://<your-project-ref>.supabase.co/auth/v1/callback`.
+3. Supabase → Authentication → Providers → **Google**: paste the client ID and secret, enable.
+4. Add your app's URL (and `http://localhost:5180`) under Authentication → URL Configuration.
+
+**Facebook**
+
+1. In [Meta for Developers](https://developers.facebook.com/) → Create app → Consumer.
+2. Add **Facebook Login**, and set the Valid OAuth Redirect URI to
+   `https://<your-project-ref>.supabase.co/auth/v1/callback`.
+3. Supabase → Authentication → Providers → **Facebook**: paste the app ID and secret, enable.
+4. Facebook requires a privacy-policy URL for a public app, and the `email` permission may
+   need App Review. In development, add yourself as a tester and use the app in development
+   mode — that is enough to try it.
+
+If a provider is not enabled, the button still appears and explains it after a click; email
+keeps working. Provider names are read from the account metadata (`name`, `full_name`), so
+Google/Facebook users get their real initials without filling anything in.
+
 ## How sharing works
 
 | Sharing | Demo mode | Cloud mode |

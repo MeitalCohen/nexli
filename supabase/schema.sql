@@ -54,7 +54,12 @@ alter table public.items add column if not exists created_by_name text;
 
 -- Fill in a name for lists created before names were recorded.
 update public.lists l
-   set owner_name = coalesce(nullif(u.raw_user_meta_data ->> 'name', ''), u.email)
+   set owner_name = coalesce(
+        nullif(u.raw_user_meta_data ->> 'name', ''),
+        nullif(u.raw_user_meta_data ->> 'full_name', ''),
+        nullif(u.raw_user_meta_data ->> 'preferred_username', ''),
+        u.email
+      )
   from auth.users u
  where u.id = l.owner_id
    and (l.owner_name is null or l.owner_name = '');
@@ -76,6 +81,8 @@ begin
   if new.created_by_name is null or new.created_by_name = '' then
     new.created_by_name := coalesce(
       nullif(auth.jwt() -> 'user_metadata' ->> 'name', ''),
+      nullif(auth.jwt() -> 'user_metadata' ->> 'full_name', ''),
+      nullif(auth.jwt() -> 'user_metadata' ->> 'preferred_username', ''),
       nullif(auth.jwt() ->> 'email', '')
     );
   end if;
@@ -98,6 +105,8 @@ begin
   if new.owner_name is null or new.owner_name = '' then
     new.owner_name := coalesce(
       nullif(auth.jwt() -> 'user_metadata' ->> 'name', ''),
+      nullif(auth.jwt() -> 'user_metadata' ->> 'full_name', ''),
+      nullif(auth.jwt() -> 'user_metadata' ->> 'preferred_username', ''),
       nullif(auth.jwt() ->> 'email', '')
     );
   end if;

@@ -1,5 +1,6 @@
 import type {
   AppUser,
+  OAuthProvider,
   Item,
   ItemPatch,
   ListColor,
@@ -34,6 +35,7 @@ export interface Backend {
   onAuthStateChange(cb: (user: AppUser | null) => void): () => void
   signIn(email: string, password: string): Promise<void>
   signUp(email: string, password: string, name: string): Promise<SignUpResult>
+  signInWithProvider(provider: OAuthProvider): Promise<void>
   signOut(): Promise<void>
   updateProfileName(name: string): Promise<void>
 

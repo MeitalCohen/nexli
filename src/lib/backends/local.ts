@@ -205,6 +205,9 @@ export const localBackend: Backend = {
   async signUp(): Promise<SignUpResult> {
     throw new Error('Sign-up is only available when the app is connected to Supabase.')
   },
+  async signInWithProvider(): Promise<void> {
+    throw new Error('Social sign-in is only available when the app is connected to Supabase.')
+  },
   async signOut() {},
   async updateProfileName(name: string) {
     const db = readDB()
