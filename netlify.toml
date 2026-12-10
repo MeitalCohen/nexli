@@ -1,0 +1,13 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Hash routing means every page lives at "/", but this keeps deep links working
+# if a host ever strips the hash.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

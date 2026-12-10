@@ -1,0 +1,199 @@
+-- Behavioural checks for supabase/schema.sql, run against the shim.
+-- Asserts that owners, invited members and public share links see exactly
+-- what they should — and nothing more.
+
+\set ON_ERROR_STOP on
+\set QUIET on
+
+create or replace function public.expect(ok boolean, msg text)
+returns void language plpgsql as $$
+begin
+  if ok is not true then raise exception 'FAIL: %', msg; end if;
+end;
+$$;
+
+insert into auth.users (id, email) values
+  ('11111111-1111-4111-8111-111111111111', 'owner@test.dev'),
+  ('22222222-2222-4222-8222-222222222222', 'friend@test.dev'),
+  ('44444444-4444-4444-8444-444444444444', 'stranger@test.dev');
+
+-- --------------------------------------------------------------------------
+-- Owner: create a list and two items
+-- --------------------------------------------------------------------------
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+
+insert into public.lists (id, owner_id, title, subject)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '11111111-1111-4111-8111-111111111111', 'Board games', 'Games night');
+
+insert into public.items (id, list_id, title, position) values
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Catan', 0),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Wingspan', 1);
+
+select public.expect((select public.list_role('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')) = 'owner', 'owner sees their own list as owner');
+
+-- --------------------------------------------------------------------------
+-- A stranger sees nothing
+-- --------------------------------------------------------------------------
+set request.jwt.claim.sub = '44444444-4444-4444-8444-444444444444';
+set request.jwt.claims = '{"sub":"44444444-4444-4444-8444-444444444444","email":"stranger@test.dev","role":"authenticated"}';
+
+select public.expect((select count(*) from public.lists) = 0, 'stranger must not see the list');
+select public.expect((select count(*) from public.items) = 0, 'stranger must not see items');
+
+do $$
+begin
+  begin
+    insert into public.items (list_id, title) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Sneaky');
+    raise exception 'FAIL: stranger inserted an item';
+  exception when insufficient_privilege then null;
+  end;
+end;
+$$;
+
+-- --------------------------------------------------------------------------
+-- Invited as viewer: read yes, write no
+-- --------------------------------------------------------------------------
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+insert into public.list_members (list_id, email, role)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'friend@test.dev', 'viewer');
+
+set request.jwt.claim.sub = '22222222-2222-4222-8222-222222222222';
+set request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","email":"friend@test.dev","role":"authenticated"}';
+
+select public.expect((select count(*) from public.lists) = 1, 'viewer sees the shared list');
+select public.expect((select count(*) from public.items) = 2, 'viewer sees its items');
+select public.expect((select public.list_role('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')) = 'viewer', 'viewer role resolves');
+
+do $$
+begin
+  begin
+    insert into public.items (list_id, title) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Nope');
+    raise exception 'FAIL: viewer inserted an item';
+  exception when insufficient_privilege then null;
+  end;
+end;
+$$;
+
+-- RLS silently filters rows on UPDATE/DELETE, so assert nothing changed.
+update public.list_members set role = 'editor';
+select public.expect(
+  (select role from public.list_members where email = 'friend@test.dev') = 'viewer',
+  'viewer cannot change permissions'
+);
+
+delete from public.list_members where email = 'friend@test.dev';
+select public.expect((select count(*) from public.list_members) = 1, 'viewer cannot remove members');
+
+-- --------------------------------------------------------------------------
+-- Promoted to editor: can write
+-- --------------------------------------------------------------------------
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+update public.list_members set role = 'editor' where email = 'friend@test.dev';
+
+set request.jwt.claim.sub = '22222222-2222-4222-8222-222222222222';
+set request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","email":"friend@test.dev","role":"authenticated"}';
+insert into public.items (id, list_id, title, position)
+values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Azul', 2);
+select public.expect((select count(*) from public.items) = 3, 'editor adds items');
+
+-- --------------------------------------------------------------------------
+-- Public share link, view only
+-- --------------------------------------------------------------------------
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+insert into public.share_links (token, list_id, role)
+values ('33333333-3333-4333-8333-333333333333', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'viewer');
+
+set role anon;
+set request.jwt.claim.sub = '';
+set request.jwt.claims = '{"role":"anon"}';
+
+select public.expect((select count(*) from public.lists) = 0, 'anon has no direct table access');
+
+select public.expect((public.share_read('33333333-3333-4333-8333-333333333333') ->> 'role') = 'viewer', 'share_read reports the link role');
+select public.expect(jsonb_array_length(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') = 3, 'share_read returns items in order');
+select public.expect((public.share_read('99999999-9999-4999-8999-999999999999') is null), 'unknown token returns null');
+
+do $$
+begin
+  begin
+    perform public.share_item_add('33333333-3333-4333-8333-333333333333', '{"title":"Nope"}'::jsonb);
+    raise exception 'FAIL: view-only link wrote an item';
+  exception when insufficient_privilege then null;
+  end;
+end;
+$$;
+
+-- --------------------------------------------------------------------------
+-- Link upgraded to editor: full CRUD + reorder
+-- --------------------------------------------------------------------------
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+update public.share_links set role = 'editor' where token = '33333333-3333-4333-8333-333333333333';
+
+set role anon;
+set request.jwt.claims = '{"role":"anon"}';
+
+select public.expect(
+  (public.share_item_add('33333333-3333-4333-8333-333333333333', '{"title":"Codenames","note":"party game"}'::jsonb) ->> 'title') = 'Codenames',
+  'editor link adds an item'
+);
+
+select public.share_item_update(
+  '33333333-3333-4333-8333-333333333333',
+  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+  '{"checked":true,"store":"The Puzzle Shop","price":44.9,"purchased_at":"2025-11-14"}'::jsonb
+);
+
+select public.expect(
+  (select public.share_read('33333333-3333-4333-8333-333333333333') -> 'items' -> 0 ->> 'store') = 'The Puzzle Shop',
+  'purchase details are saved through the link'
+);
+select public.expect(
+  (select public.share_read('33333333-3333-4333-8333-333333333333') -> 'items' -> 0 ->> 'price')::numeric = 44.9,
+  'price is saved through the link'
+);
+select public.expect(
+  (select public.share_read('33333333-3333-4333-8333-333333333333') -> 'items' -> 0 ->> 'purchasedAt') = '2025-11-14',
+  'purchase date round-trips as YYYY-MM-DD'
+);
+
+select public.share_reorder(
+  '33333333-3333-4333-8333-333333333333',
+  array['bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1']::uuid[]
+);
+select public.expect(
+  (select public.share_read('33333333-3333-4333-8333-333333333333') -> 'items' -> 0 ->> 'id') = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
+  'reorder through the link works'
+);
+
+select public.share_item_delete('33333333-3333-4333-8333-333333333333', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2');
+select public.expect(
+  jsonb_array_length(public.share_read('33333333-3333-4333-8333-333333333333') -> 'items') = 3,
+  'delete through the link works'
+);
+
+-- --------------------------------------------------------------------------
+-- Turning the link off really revokes it
+-- --------------------------------------------------------------------------
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated"}';
+delete from public.share_links where token = '33333333-3333-4333-8333-333333333333';
+
+set role anon;
+select public.expect((public.share_read('33333333-3333-4333-8333-333333333333') is null), 'revoked link stops working');
+
+reset role;
+\echo 'SQL checks passed'

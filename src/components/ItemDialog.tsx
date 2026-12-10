@@ -1,0 +1,356 @@
+import { useEffect, useRef, useState } from 'react'
+import { CalendarDays, ImagePlus, Loader2, Store, Tag, Trash2, X } from 'lucide-react'
+import type { Item, ShoppingList } from '../lib/types'
+import { formatDate, todayInput } from '../lib/utils'
+import { useApp } from '../state/AppContext'
+import { Modal, Switch } from './ui'
+
+export interface ItemDraft {
+  title: string
+  note: string
+  imageUrl: string | null
+  checked: boolean
+  store: string | null
+  purchasedAt: string | null
+  price: number | null
+}
+
+const EMPTY: ItemDraft = {
+  title: '',
+  note: '',
+  imageUrl: null,
+  checked: false,
+  store: null,
+  purchasedAt: null,
+  price: null,
+}
+
+function currencySymbol(currency: string): string {
+  try {
+    const parts = new Intl.NumberFormat(undefined, { style: 'currency', currency }).formatToParts(0)
+    return parts.find((part) => part.type === 'currency')?.value ?? currency
+  } catch {
+    return currency
+  }
+}
+
+function parsePrice(input: string): number | null {
+  const cleaned = input.replace(',', '.').replace(/[^\d.]/g, '')
+  if (!cleaned) return null
+  const value = Number.parseFloat(cleaned)
+  return Number.isFinite(value) ? Math.round(value * 100) / 100 : null
+}
+
+export function ItemDialog({
+  open,
+  mode,
+  item,
+  list,
+  canEdit,
+  onClose,
+  onSubmit,
+  onDelete,
+}: {
+  open: boolean
+  mode: 'new' | 'edit'
+  item?: Item | null
+  list: ShoppingList
+  canEdit: boolean
+  onClose: () => void
+  onSubmit: (draft: ItemDraft) => Promise<void>
+  onDelete?: () => void
+}) {
+  const { backend, notify } = useApp()
+  const [draft, setDraft] = useState<ItemDraft>(EMPTY)
+  const [priceText, setPriceText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    if (mode === 'edit' && item) {
+      setDraft({
+        title: item.title,
+        note: item.note,
+        imageUrl: item.imageUrl,
+        checked: item.checked,
+        store: item.store,
+        purchasedAt: item.purchasedAt,
+        price: item.price,
+      })
+      setPriceText(item.price === null ? '' : String(item.price))
+    } else {
+      setDraft(EMPTY)
+      setPriceText('')
+    }
+    setError(null)
+    setBusy(false)
+  }, [open, mode, item])
+
+  const update = <K extends keyof ItemDraft>(key: K, value: ItemDraft[K]) =>
+    setDraft((current) => ({ ...current, [key]: value }))
+
+  async function handleFile(file: File | undefined) {
+    if (!file) return
+    setUploading(true)
+    setError(null)
+    try {
+      const url = await backend.uploadImage(file)
+      update('imageUrl', url)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add that photo.')
+    } finally {
+      setUploading(false)
+      if (fileInput.current) fileInput.current.value = ''
+    }
+  }
+
+  async function submit() {
+    const title = draft.title.trim()
+    if (!title) {
+      setError('Give it a name first.')
+      return
+    }
+    if (uploading) return
+    setBusy(true)
+    setError(null)
+    try {
+      await onSubmit({
+        ...draft,
+        title,
+        note: draft.note.trim(),
+        store: draft.store?.trim() || null,
+        purchasedAt: draft.purchasedAt || null,
+        price: parsePrice(priceText),
+      })
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save that item.')
+      notify('That did not save. Try again?', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const symbol = currencySymbol(list.currency)
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={mode === 'new' ? 'Add an item' : 'Item details'}
+      subtitle={list.title}
+      footer={
+        <>
+          <div>
+            {mode === 'edit' && onDelete && canEdit ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm text-clay-deep hover:bg-clay-soft"
+                onClick={() => {
+                  onDelete()
+                  onClose()
+                }}
+              >
+                <Trash2 size={14} />
+                Delete
+              </button>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm px-4"
+              onClick={() => void submit()}
+              disabled={busy || uploading || !canEdit}
+            >
+              {busy ? <Loader2 size={14} className="animate-spin" /> : null}
+              {mode === 'new' ? 'Add item' : 'Save changes'}
+            </button>
+          </div>
+        </>
+      }
+    >
+      <div
+        className="space-y-4 pt-1 pb-1"
+        onKeyDown={(event) => {
+          if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+            event.preventDefault()
+            void submit()
+          }
+        }}
+      >
+        <div className="flex items-start gap-4">
+          <div className="relative">
+            {draft.imageUrl ? (
+              <img
+                src={draft.imageUrl}
+                alt=""
+                className="h-[88px] w-[88px] rounded-2xl border border-line object-cover"
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                disabled={!canEdit}
+                className="flex h-[88px] w-[88px] flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-line-strong bg-paper-2/60 text-muted transition hover:border-clay/50 hover:text-clay disabled:opacity-50"
+              >
+                {uploading ? <Loader2 size={18} className="animate-spin" /> : <ImagePlus size={18} />}
+                <span className="text-[10.5px] font-medium">{uploading ? 'Uploading' : 'Add photo'}</span>
+              </button>
+            )}
+            {uploading && draft.imageUrl ? (
+              <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-white/60">
+                <Loader2 size={18} className="animate-spin text-clay" />
+              </span>
+            ) : null}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <label className="label" htmlFor="item-title">
+              Name
+            </label>
+            <input
+              id="item-title"
+              className="field"
+              value={draft.title}
+              onChange={(event) => update('title', event.target.value)}
+              placeholder="Catan, oat milk, birthday card…"
+              maxLength={160}
+              disabled={!canEdit}
+            />
+            <div className="mt-2 flex items-center gap-1.5">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm px-2 text-[12px] text-muted hover:text-ink"
+                onClick={() => fileInput.current?.click()}
+                disabled={uploading || !canEdit}
+              >
+                <ImagePlus size={13} />
+                {draft.imageUrl ? 'Replace photo' : 'Upload photo'}
+              </button>
+              {draft.imageUrl ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm px-2 text-[12px] text-muted hover:text-clay-deep"
+                  onClick={() => update('imageUrl', null)}
+                  disabled={!canEdit}
+                >
+                  <X size={13} />
+                  Remove
+                </button>
+              ) : null}
+            </div>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(event) => void handleFile(event.target.files?.[0])}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="label" htmlFor="item-note">
+            Note
+          </label>
+          <textarea
+            id="item-note"
+            className="field min-h-[74px] resize-none"
+            value={draft.note}
+            onChange={(event) => update('note', event.target.value)}
+            placeholder="Which edition, size, flavour, who it's for…"
+            maxLength={600}
+            disabled={!canEdit}
+          />
+        </div>
+
+        <div className="rounded-2xl border border-line bg-paper/50 p-3.5">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-[13.5px] font-medium text-ink">Already bought</p>
+              <p className="mt-0.5 text-[12px] text-muted">
+                {draft.checked ? 'Nice — where did it come from?' : 'Tick this once it is in your hands.'}
+              </p>
+            </div>
+            <Switch
+              checked={draft.checked}
+              onChange={(next) => {
+                update('checked', next)
+                if (next && !draft.purchasedAt) update('purchasedAt', todayInput())
+              }}
+              label="Already bought"
+            />
+          </div>
+
+          {draft.checked ? (
+            <div className="animate-rise mt-3.5 grid gap-3 border-t border-line-soft pt-3.5 sm:grid-cols-3">
+              <div>
+                <label className="label" htmlFor="item-store">
+                  <Store size={11} className="mr-1 inline" />
+                  Store
+                </label>
+                <input
+                  id="item-store"
+                  className="field bg-white"
+                  value={draft.store ?? ''}
+                  onChange={(event) => update('store', event.target.value || null)}
+                  placeholder="Where"
+                  disabled={!canEdit}
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="item-date">
+                  <CalendarDays size={11} className="mr-1 inline" />
+                  Date
+                </label>
+                <input
+                  id="item-date"
+                  type="date"
+                  className="field bg-white"
+                  value={draft.purchasedAt ?? ''}
+                  onChange={(event) => update('purchasedAt', event.target.value || null)}
+                  disabled={!canEdit}
+                />
+                {draft.purchasedAt ? (
+                  <p className="mt-1 text-[11px] text-muted">{formatDate(draft.purchasedAt)}</p>
+                ) : null}
+              </div>
+              <div>
+                <label className="label" htmlFor="item-price">
+                  <Tag size={11} className="mr-1 inline" />
+                  Price <span className="normal-case tracking-normal text-muted/70">optional</span>
+                </label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[13px] text-muted">
+                    {symbol}
+                  </span>
+                  <input
+                    id="item-price"
+                    className="field bg-white pl-8 tabular-nums"
+                    value={priceText}
+                    onChange={(event) => setPriceText(event.target.value)}
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    disabled={!canEdit}
+                  />
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        {error ? (
+          <p className="rounded-xl bg-clay-soft/70 px-3 py-2 text-[12.5px] font-medium text-clay-deep">{error}</p>
+        ) : null}
+        <p className="hidden text-[11px] text-muted sm:block">Tip: press ⌘↵ to save.</p>
+      </div>
+    </Modal>
+  )
+}

@@ -1,0 +1,470 @@
+-- ============================================================================
+--  Gather — database schema, access rules and sharing functions
+--  Paste this whole file into Supabase → SQL Editor → Run. It is idempotent.
+-- ============================================================================
+
+create extension if not exists pgcrypto;
+
+-- ---------------------------------------------------------------------------
+-- Tables
+-- ---------------------------------------------------------------------------
+create table if not exists public.lists (
+  id          uuid primary key default gen_random_uuid(),
+  owner_id    uuid not null references auth.users (id) on delete cascade,
+  title       text not null check (char_length(title) between 1 and 120),
+  subject     text not null default '',
+  emoji       text not null default '🛒',
+  color       text not null default 'clay',
+  currency    text not null default 'USD',
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create table if not exists public.items (
+  id           uuid primary key default gen_random_uuid(),
+  list_id      uuid not null references public.lists (id) on delete cascade,
+  title        text not null,
+  image_url    text,
+  note         text not null default '',
+  checked      boolean not null default false,
+  store        text,
+  purchased_at date,
+  price        numeric(12, 2),
+  position     integer not null default 0,
+  created_at   timestamptz not null default now()
+);
+create index if not exists items_list_position_idx on public.items (list_id, position);
+
+create table if not exists public.list_members (
+  list_id    uuid not null references public.lists (id) on delete cascade,
+  email      text not null,
+  role       text not null default 'viewer' check (role in ('viewer', 'editor')),
+  user_id    uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  primary key (list_id, email)
+);
+create index if not exists list_members_email_idx on public.list_members (lower(email));
+
+create table if not exists public.share_links (
+  token      uuid primary key default gen_random_uuid(),
+  list_id    uuid not null unique references public.lists (id) on delete cascade,
+  role       text not null default 'viewer' check (role in ('viewer', 'editor')),
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- Timestamps
+-- ---------------------------------------------------------------------------
+create or replace function public.touch_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists lists_touch_updated_at on public.lists;
+create trigger lists_touch_updated_at
+  before update on public.lists
+  for each row execute function public.touch_updated_at();
+
+-- Adding, editing or removing an item bumps the list, so "recently updated" sorts right.
+create or replace function public.touch_list_from_item()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  update public.lists
+     set updated_at = now()
+   where id = coalesce(new.list_id, old.list_id);
+  return coalesce(new, old);
+end;
+$$;
+
+drop trigger if exists items_touch_list on public.items;
+create trigger items_touch_list
+  after insert or update or delete on public.items
+  for each row execute function public.touch_list_from_item();
+
+-- ---------------------------------------------------------------------------
+-- Who may read / edit a list?
+--   owner   → the person who created it
+--   editor  → invited member or share link with "can edit"
+--   viewer  → invited member or share link with "view only"
+-- ---------------------------------------------------------------------------
+create or replace function public.list_role(p_list uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select case
+    when exists (
+      select 1 from public.lists l where l.id = p_list and l.owner_id = auth.uid()
+    ) then 'owner'
+    else (
+      select m.role
+        from public.list_members m
+       where m.list_id = p_list
+         and lower(m.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+       limit 1
+    )
+  end;
+$$;
+
+create or replace function public.can_read(p_list uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$ select public.list_role(p_list) is not null; $$;
+
+create or replace function public.can_edit(p_list uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$ select public.list_role(p_list) in ('owner', 'editor'); $$;
+
+create or replace function public.owns_list(p_list uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (select 1 from public.lists l where l.id = p_list and l.owner_id = auth.uid());
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Row level security
+-- ---------------------------------------------------------------------------
+alter table public.lists        enable row level security;
+alter table public.items        enable row level security;
+alter table public.list_members enable row level security;
+alter table public.share_links  enable row level security;
+
+drop policy if exists lists_select on public.lists;
+create policy lists_select on public.lists
+  for select to authenticated using (public.can_read(id));
+
+drop policy if exists lists_insert on public.lists;
+create policy lists_insert on public.lists
+  for insert to authenticated with check (owner_id = auth.uid());
+
+drop policy if exists lists_update on public.lists;
+create policy lists_update on public.lists
+  for update to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+
+drop policy if exists lists_delete on public.lists;
+create policy lists_delete on public.lists
+  for delete to authenticated using (owner_id = auth.uid());
+
+drop policy if exists items_select on public.items;
+create policy items_select on public.items
+  for select to authenticated using (public.can_read(list_id));
+
+drop policy if exists items_insert on public.items;
+create policy items_insert on public.items
+  for insert to authenticated with check (public.can_edit(list_id));
+
+drop policy if exists items_update on public.items;
+create policy items_update on public.items
+  for update to authenticated using (public.can_edit(list_id)) with check (public.can_edit(list_id));
+
+drop policy if exists items_delete on public.items;
+create policy items_delete on public.items
+  for delete to authenticated using (public.can_edit(list_id));
+
+drop policy if exists members_select on public.list_members;
+create policy members_select on public.list_members
+  for select to authenticated using (public.can_read(list_id));
+
+drop policy if exists members_insert on public.list_members;
+create policy members_insert on public.list_members
+  for insert to authenticated with check (public.owns_list(list_id));
+
+drop policy if exists members_update on public.list_members;
+create policy members_update on public.list_members
+  for update to authenticated using (public.owns_list(list_id)) with check (public.owns_list(list_id));
+
+drop policy if exists members_delete on public.list_members;
+create policy members_delete on public.list_members
+  for delete to authenticated using (public.owns_list(list_id));
+
+drop policy if exists share_links_owner on public.share_links;
+create policy share_links_owner on public.share_links
+  for all to authenticated using (public.owns_list(list_id)) with check (public.owns_list(list_id));
+
+-- ===========================================================================
+--  Public share links
+--  A visitor without an account only ever touches the database through these
+--  SECURITY DEFINER functions, and only with a valid token. The token decides
+--  whether they can read or also write. No table is exposed to `anon`.
+-- ===========================================================================
+create or replace function public.share_role_for(p_token uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$ select role from public.share_links where token = p_token; $$;
+
+create or replace function public.share_read(p_token uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_link  public.share_links;
+  v_list  public.lists;
+  v_items jsonb;
+begin
+  select * into v_link from public.share_links where token = p_token;
+  if not found then return null; end if;
+
+  select * into v_list from public.lists where id = v_link.list_id;
+  if not found then return null; end if;
+
+  select coalesce(
+           jsonb_agg(
+             jsonb_build_object(
+               'id', i.id,
+               'listId', i.list_id,
+               'title', i.title,
+               'imageUrl', i.image_url,
+               'note', i.note,
+               'checked', i.checked,
+               'store', i.store,
+               'purchasedAt', to_char(i.purchased_at, 'YYYY-MM-DD'),
+               'price', i.price,
+               'position', i.position,
+               'createdAt', i.created_at
+             ) order by i.position, i.created_at
+           ),
+           '[]'::jsonb
+         )
+    into v_items
+    from public.items i
+   where i.list_id = v_link.list_id;
+
+  return jsonb_build_object(
+    'role', v_link.role,
+    'list', jsonb_build_object(
+      'id', v_list.id,
+      'title', v_list.title,
+      'subject', v_list.subject,
+      'emoji', v_list.emoji,
+      'color', v_list.color,
+      'currency', v_list.currency,
+      'ownerId', v_list.owner_id,
+      'role', v_link.role,
+      'createdAt', v_list.created_at,
+      'updatedAt', v_list.updated_at
+    ),
+    'items', v_items
+  );
+end;
+$$;
+
+create or replace function public.share_item_add(p_token uuid, p_item jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_link public.share_links;
+  v_item public.items;
+  v_pos  integer;
+begin
+  select * into v_link from public.share_links where token = p_token;
+  if not found then raise exception 'This link is no longer active' using errcode = '42501'; end if;
+  if v_link.role <> 'editor' then raise exception 'This list is view only' using errcode = '42501'; end if;
+
+  select coalesce(max(position), -1) + 1 into v_pos from public.items where list_id = v_link.list_id;
+
+  insert into public.items (list_id, title, image_url, note, checked, store, purchased_at, price, position)
+  values (
+    v_link.list_id,
+    coalesce(nullif(p_item ->> 'title', ''), 'Untitled'),
+    nullif(p_item ->> 'image_url', ''),
+    coalesce(p_item ->> 'note', ''),
+    coalesce((p_item ->> 'checked')::boolean, false),
+    nullif(p_item ->> 'store', ''),
+    nullif(p_item ->> 'purchased_at', '')::date,
+    nullif(p_item ->> 'price', '')::numeric,
+    v_pos
+  )
+  returning * into v_item;
+
+  return jsonb_build_object(
+    'id', v_item.id,
+    'listId', v_item.list_id,
+    'title', v_item.title,
+    'imageUrl', v_item.image_url,
+    'note', v_item.note,
+    'checked', v_item.checked,
+    'store', v_item.store,
+    'purchasedAt', to_char(v_item.purchased_at, 'YYYY-MM-DD'),
+    'price', v_item.price,
+    'position', v_item.position,
+    'createdAt', v_item.created_at
+  );
+end;
+$$;
+
+create or replace function public.share_item_update(p_token uuid, p_item_id uuid, p_patch jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_link public.share_links;
+begin
+  select * into v_link from public.share_links where token = p_token;
+  if not found then raise exception 'This link is no longer active' using errcode = '42501'; end if;
+  if v_link.role <> 'editor' then raise exception 'This list is view only' using errcode = '42501'; end if;
+
+  update public.items set
+    title        = case when p_patch ? 'title'        then coalesce(nullif(p_patch ->> 'title', ''), title) else title end,
+    image_url    = case when p_patch ? 'image_url'    then nullif(p_patch ->> 'image_url', '')                  else image_url end,
+    note         = case when p_patch ? 'note'         then coalesce(p_patch ->> 'note', '')                      else note end,
+    checked      = case when p_patch ? 'checked'      then (p_patch ->> 'checked')::boolean                      else checked end,
+    store        = case when p_patch ? 'store'        then nullif(p_patch ->> 'store', '')                       else store end,
+    purchased_at = case when p_patch ? 'purchased_at' then nullif(p_patch ->> 'purchased_at', '')::date          else purchased_at end,
+    price        = case when p_patch ? 'price'        then nullif(p_patch ->> 'price', '')::numeric              else price end
+  where id = p_item_id and list_id = v_link.list_id;
+end;
+$$;
+
+create or replace function public.share_item_delete(p_token uuid, p_item_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_link public.share_links;
+begin
+  select * into v_link from public.share_links where token = p_token;
+  if not found then raise exception 'This link is no longer active' using errcode = '42501'; end if;
+  if v_link.role <> 'editor' then raise exception 'This list is view only' using errcode = '42501'; end if;
+
+  delete from public.items where id = p_item_id and list_id = v_link.list_id;
+end;
+$$;
+
+create or replace function public.share_reorder(p_token uuid, p_ids uuid[])
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_link public.share_links;
+begin
+  select * into v_link from public.share_links where token = p_token;
+  if not found then raise exception 'This link is no longer active' using errcode = '42501'; end if;
+  if v_link.role <> 'editor' then raise exception 'This list is view only' using errcode = '42501'; end if;
+
+  update public.items i
+     set position = x.ord - 1
+    from unnest(p_ids) with ordinality as x (id, ord)
+   where i.id = x.id
+     and i.list_id = v_link.list_id;
+end;
+$$;
+
+create or replace function public.share_list_update(p_token uuid, p_patch jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_link public.share_links;
+begin
+  select * into v_link from public.share_links where token = p_token;
+  if not found then raise exception 'This link is no longer active' using errcode = '42501'; end if;
+  if v_link.role <> 'editor' then raise exception 'This list is view only' using errcode = '42501'; end if;
+
+  update public.lists set
+    title    = case when p_patch ? 'title'    then coalesce(nullif(p_patch ->> 'title', ''), title) else title end,
+    subject  = case when p_patch ? 'subject'  then coalesce(p_patch ->> 'subject', '')               else subject end,
+    emoji    = case when p_patch ? 'emoji'    then coalesce(p_patch ->> 'emoji', emoji)             else emoji end,
+    color    = case when p_patch ? 'color'    then coalesce(p_patch ->> 'color', color)             else color end,
+    currency = case when p_patch ? 'currency' then coalesce(p_patch ->> 'currency', currency)       else currency end
+  where id = v_link.list_id;
+end;
+$$;
+
+revoke all on function public.share_read(uuid) from public;
+revoke all on function public.share_item_add(uuid, jsonb) from public;
+revoke all on function public.share_item_update(uuid, uuid, jsonb) from public;
+revoke all on function public.share_item_delete(uuid, uuid) from public;
+revoke all on function public.share_reorder(uuid, uuid[]) from public;
+revoke all on function public.share_list_update(uuid, jsonb) from public;
+
+grant execute on function public.share_read(uuid) to anon, authenticated;
+grant execute on function public.share_item_add(uuid, jsonb) to anon, authenticated;
+grant execute on function public.share_item_update(uuid, uuid, jsonb) to anon, authenticated;
+grant execute on function public.share_item_delete(uuid, uuid) to anon, authenticated;
+grant execute on function public.share_reorder(uuid, uuid[]) to anon, authenticated;
+grant execute on function public.share_list_update(uuid, jsonb) to anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Photos: one public-read bucket, uploads restricted to your own folder
+-- ---------------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('item-images', 'item-images', true, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do nothing;
+
+drop policy if exists "item images are readable" on storage.objects;
+create policy "item images are readable" on storage.objects
+  for select using (bucket_id = 'item-images');
+
+drop policy if exists "item images insert own folder" on storage.objects;
+create policy "item images insert own folder" on storage.objects
+  for insert to authenticated with check (
+    bucket_id = 'item-images' and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "item images update own folder" on storage.objects;
+create policy "item images update own folder" on storage.objects
+  for update to authenticated using (
+    bucket_id = 'item-images' and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "item images delete own folder" on storage.objects;
+create policy "item images delete own folder" on storage.objects
+  for delete to authenticated using (
+    bucket_id = 'item-images' and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+-- ---------------------------------------------------------------------------
+-- Live updates for people viewing the same list
+-- ---------------------------------------------------------------------------
+-- Full rows in the WAL so realtime filters on list_id also match UPDATE/DELETE.
+alter table public.items replica identity full;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+     where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'items'
+  ) then
+    alter publication supabase_realtime add table public.items;
+  end if;
+end;
+$$;

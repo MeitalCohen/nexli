@@ -1,0 +1,78 @@
+export type Role = 'owner' | 'editor' | 'viewer'
+
+export type ListColor = 'clay' | 'sage' | 'amber' | 'ocean' | 'plum' | 'ink'
+
+export interface AppUser {
+  id: string
+  email: string
+  name?: string | null
+}
+
+export interface ShoppingList {
+  id: string
+  title: string
+  subject: string
+  emoji: string
+  color: ListColor
+  currency: string
+  ownerId: string
+  role: Role
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ListSummary extends ShoppingList {
+  itemCount: number
+  checkedCount: number
+  coverImages: string[]
+}
+
+export interface Item {
+  id: string
+  listId: string
+  title: string
+  imageUrl: string | null
+  note: string
+  checked: boolean
+  store: string | null
+  purchasedAt: string | null
+  price: number | null
+  position: number
+  createdAt: string
+}
+
+export interface Member {
+  email: string
+  role: Exclude<Role, 'owner'>
+  userId?: string | null
+}
+
+export interface ShareLink {
+  token: string
+  role: Exclude<Role, 'owner'>
+}
+
+/** A list plus its items, as loaded by any page. */
+export interface LoadedList {
+  list: ShoppingList
+  items: Item[]
+}
+
+export type ListPatch = Partial<Pick<ShoppingList, 'title' | 'subject' | 'emoji' | 'color' | 'currency'>>
+
+export type ItemPatch = Partial<
+  Pick<Item, 'title' | 'imageUrl' | 'note' | 'checked' | 'store' | 'purchasedAt' | 'price'>
+>
+
+/** Where a page is reading a list from: your own account or a public share token. */
+export type Scope = { kind: 'own'; listId: string } | { kind: 'share'; token: string }
+
+export interface NewItem {
+  title: string
+  imageUrl?: string | null
+  note?: string
+  checked?: boolean
+  store?: string | null
+  purchasedAt?: string | null
+  price?: number | null
+}

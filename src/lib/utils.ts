@@ -1,0 +1,118 @@
+import type { ListColor } from './types'
+
+export function cn(...classes: Array<string | false | null | undefined>): string {
+  return classes.filter(Boolean).join(' ')
+}
+
+export function uid(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
+  return 'id-' + Math.random().toString(36).slice(2) + Date.now().toString(36)
+}
+
+export function nowIso(): string {
+  return new Date().toISOString()
+}
+
+/** Prices are stored as plain numbers; display keeps the list's currency. */
+export function formatPrice(price: number | null | undefined, currency: string): string {
+  if (price === null || price === undefined || Number.isNaN(price)) return ''
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency,
+      maximumFractionDigits: price % 1 === 0 ? 0 : 2,
+    }).format(price)
+  } catch {
+    return `${currency} ${price}`
+  }
+}
+
+/** `2024-05-03` → local `3 May 2024`; never shifts a day because of time zones. */
+export function formatDate(value: string | null | undefined): string {
+  if (!value) return ''
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
+  const date = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(date)
+}
+
+export function todayInput(): string {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+export function initials(email: string): string {
+  const name = email.split('@')[0]
+  const parts = name.split(/[._-]+/).filter(Boolean)
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
+  return name.slice(0, 2).toUpperCase()
+}
+
+export function pluralize(count: number, singular: string, plural = `${singular}s`): string {
+  return `${count} ${count === 1 ? singular : plural}`
+}
+
+export const CURRENCIES = [
+  { code: 'USD', label: 'US dollar' },
+  { code: 'EUR', label: 'Euro' },
+  { code: 'GBP', label: 'Pound' },
+  { code: 'ILS', label: 'Shekel' },
+  { code: 'CAD', label: 'Canadian dollar' },
+  { code: 'AUD', label: 'Australian dollar' },
+  { code: 'INR', label: 'Rupee' },
+  { code: 'JPY', label: 'Yen' },
+  { code: 'BRL', label: 'Real' },
+]
+
+export interface ColorTheme {
+  key: ListColor
+  label: string
+  from: string
+  to: string
+  ink: string
+  soft: string
+  solid: string
+}
+
+export const LIST_COLORS: ColorTheme[] = [
+  { key: 'clay', label: 'Terracotta', from: '#f7ddd2', to: '#eab9a4', ink: '#8f3a20', soft: '#f7e4dd', solid: '#c4553a' },
+  { key: 'sage', label: 'Sage', from: '#e2ecd9', to: '#c2d8b9', ink: '#3d5c43', soft: '#e3ecdf', solid: '#557a5c' },
+  { key: 'amber', label: 'Honey', from: '#fbe9c6', to: '#f0cf92', ink: '#7d5a12', soft: '#fbeccd', solid: '#c9902f' },
+  { key: 'ocean', label: 'Ocean', from: '#dcebf2', to: '#b3d2e0', ink: '#28506a', soft: '#deebf1', solid: '#37667f' },
+  { key: 'plum', label: 'Plum', from: '#f0dfe9', to: '#d8b9cd', ink: '#5f3453', soft: '#f1e1ec', solid: '#7a4b6b' },
+  { key: 'ink', label: 'Ink', from: '#e4e1da', to: '#c8c3b8', ink: '#2f2b24', soft: '#e9e6df', solid: '#4a453c' },
+]
+
+export function colorTheme(key: string): ColorTheme {
+  return LIST_COLORS.find((c) => c.key === key) ?? LIST_COLORS[0]
+}
+
+export const LIST_EMOJIS = [
+  '🎲',
+  '🛒',
+  '🍽️',
+  '🎁',
+  '🧸',
+  '📚',
+  '🎮',
+  '🎨',
+  '🏠',
+  '✈️',
+  '🌱',
+  '💊',
+  '🔧',
+  '👗',
+  '🎉',
+  '🧴',
+  '🐾',
+  '🍳',
+  '🏖️',
+  '💡',
+]
+
+export function isEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim())
+}

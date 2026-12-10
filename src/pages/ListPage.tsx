@@ -1,0 +1,371 @@
+import { useMemo, useRef, useState, type FormEvent } from 'react'
+import {
+  ArrowLeft,
+  Eye,
+  ImagePlus,
+  Loader2,
+  MoreHorizontal,
+  Plus,
+  Settings2,
+  Share2,
+  Trash2,
+} from 'lucide-react'
+import type { Item, Scope } from '../lib/types'
+import { cn, formatPrice, pluralize } from '../lib/utils'
+import { useApp } from '../state/AppContext'
+import { useListData } from '../hooks/useListData'
+import { ItemsList } from '../components/ItemsList'
+import { ListHeader } from '../components/ListHeader'
+import { ListFormDialog } from '../components/ListFormDialog'
+import { ShareDialog } from '../components/ShareDialog'
+import { ItemDialog, type ItemDraft } from '../components/ItemDialog'
+import { ConfirmDialog, Menu } from '../components/ui'
+
+export function ListPage({ listId }: { listId: string }) {
+  const { backend, notify } = useApp()
+  const scope = useMemo<Scope>(() => ({ kind: 'own', listId }), [listId])
+  const { status, list, items, setItems, setList, markBusy, error } = useListData(scope)
+
+  const [formOpen, setFormOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [dialog, setDialog] = useState<{ mode: 'new' | 'edit'; item: Item | null } | null>(null)
+  const [newTitle, setNewTitle] = useState('')
+  const [adding, setAdding] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const checked = items.filter((item) => item.checked).length
+  const spent = items.reduce((sum, item) => (item.checked && item.price !== null ? sum + item.price : sum), 0)
+  const canEdit = list?.role !== 'viewer'
+  const isOwner = list?.role === 'owner'
+
+  async function addFromInput(event: FormEvent) {
+    event.preventDefault()
+    const title = newTitle.trim()
+    if (!title || adding) return
+    setAdding(true)
+    markBusy(true)
+    try {
+      const created = await backend.addItem(scope, { title })
+      setItems((current) => [...current, created])
+      setNewTitle('')
+      inputRef.current?.focus()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not add that item.', 'error')
+    } finally {
+      setAdding(false)
+      markBusy(false)
+    }
+  }
+
+  function toggle(item: Item) {
+    if (!canEdit) return
+    const next = !item.checked
+    setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, checked: next } : entry)))
+    markBusy(true)
+    backend
+      .updateItem(scope, item.id, { checked: next })
+      .catch(() => {
+        setItems((current) =>
+          current.map((entry) => (entry.id === item.id ? { ...entry, checked: item.checked } : entry)),
+        )
+        notify('That change did not save.', 'error')
+      })
+      .finally(() => markBusy(false))
+  }
+
+  function reorder(orderedIds: string[]) {
+    const byId = new Map(items.map((item) => [item.id, item]))
+    const next = orderedIds.map((id, index) => ({ ...(byId.get(id) as Item), position: index }))
+    setItems(next)
+    markBusy(true)
+    backend
+      .reorderItems(scope, orderedIds)
+      .catch(() => notify('Could not save the new order.', 'error'))
+      .finally(() => markBusy(false))
+  }
+
+  async function saveDialog(draft: ItemDraft) {
+    if (!dialog || !list) return
+    markBusy(true)
+    try {
+      if (dialog.mode === 'new') {
+        const created = await backend.addItem(scope, draft)
+        setItems((current) => [...current, created])
+      } else if (dialog.item) {
+        await backend.updateItem(scope, dialog.item.id, draft)
+        setItems((current) =>
+          current.map((entry) => (entry.id === dialog.item?.id ? { ...entry, ...draft, price: draft.price } : entry)),
+        )
+      }
+    } finally {
+      markBusy(false)
+    }
+  }
+
+  async function deleteItem(item: Item) {
+    setItems((current) => current.filter((entry) => entry.id !== item.id))
+    markBusy(true)
+    try {
+      await backend.deleteItem(scope, item.id)
+      notify('Item removed.')
+    } catch {
+      notify('Could not remove that item.', 'error')
+      setItems((current) => [...current, item].sort((a, b) => a.position - b.position))
+    } finally {
+      markBusy(false)
+    }
+  }
+
+  async function clearBought() {
+    const bought = items.filter((item) => item.checked)
+    setItems((current) => current.filter((item) => !item.checked))
+    markBusy(true)
+    try {
+      await Promise.all(bought.map((item) => backend.deleteItem(scope, item.id)))
+      notify(`Removed ${pluralize(bought.length, 'bought item')}.`)
+    } catch {
+      notify('Could not clear everything — reload to check.', 'error')
+    } finally {
+      setConfirmClear(false)
+      markBusy(false)
+    }
+  }
+
+  async function deleteList() {
+    if (!list) return
+    try {
+      await backend.deleteList(list.id)
+      window.location.hash = '#/'
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not delete that list.', 'error')
+    }
+  }
+
+  if (status === 'loading') {
+    return (
+      <div className="mx-auto w-full max-w-3xl px-4 pt-8 sm:px-6">
+        <div className="h-4 w-24 animate-pulse rounded-full bg-paper-2" />
+        <div className="mt-5 h-40 animate-pulse rounded-3xl bg-paper-2" />
+        <div className="mt-6 space-y-2">
+          {[0, 1, 2, 3].map((row) => (
+            <div key={row} className="h-16 animate-pulse rounded-2xl bg-paper-2/70" />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  if (status === 'missing' || status === 'error') {
+    return (
+      <div className="mx-auto flex min-h-[60vh] w-full max-w-md flex-col items-center justify-center px-6 text-center">
+        <span className="text-[42px]">🫥</span>
+        <h1 className="mt-4 text-[26px]">This list is not here</h1>
+        <p className="mt-2 text-[13.5px] leading-relaxed text-muted">
+          {status === 'error' ? error : 'It may have been deleted, or you may not have access to it.'}
+        </p>
+        <a href="#/" className="btn btn-secondary btn-md mt-5">
+          <ArrowLeft size={15} />
+          Back to your lists
+        </a>
+      </div>
+    )
+  }
+
+  if (!list) return null
+
+  return (
+    <div className="mx-auto w-full max-w-3xl px-4 pt-5 pb-24 sm:px-6 sm:pt-7">
+      <a href="#/" className="btn btn-ghost btn-sm -ml-2.5 mb-3 text-muted">
+        <ArrowLeft size={15} />
+        All lists
+      </a>
+
+      <ListHeader
+        list={list}
+        total={items.length}
+        checked={checked}
+        canEdit={canEdit}
+        onSettings={() => setFormOpen(true)}
+        badge={
+          !isOwner ? (
+            <span className="chip bg-paper-2 text-ink-2">
+              <Eye size={11} />
+              Shared with you · {list.role === 'editor' ? 'can edit' : 'view only'}
+            </span>
+          ) : undefined
+        }
+        actions={
+          <>
+            {isOwner ? (
+              <button type="button" className="btn btn-secondary btn-md h-9 px-3 sm:h-10 sm:px-4" onClick={() => setShareOpen(true)}>
+                <Share2 size={15} />
+                <span className="hidden sm:inline">Share</span>
+              </button>
+            ) : null}
+            <Menu
+              trigger={
+                <button type="button" className="btn btn-ghost btn-icon border border-line bg-card" aria-label="List menu">
+                  <MoreHorizontal size={17} />
+                </button>
+              }
+              actions={[
+                ...(canEdit
+                  ? [
+                      {
+                        label: 'List settings',
+                        icon: <Settings2 size={15} />,
+                        onSelect: () => setFormOpen(true),
+                      },
+                    ]
+                  : []),
+                ...(isOwner
+                  ? [
+                      {
+                        label: 'Delete list',
+                        icon: <Trash2 size={15} />,
+                        danger: true,
+                        onSelect: () => setConfirmDelete(true),
+                      },
+                    ]
+                  : []),
+                ...(!canEdit
+                  ? [{ label: 'Close', icon: <ArrowLeft size={15} />, onSelect: () => window.history.back() }]
+                  : []),
+              ]}
+            />
+          </>
+        }
+      />
+
+      {canEdit ? (
+        <form onSubmit={addFromInput} className="mt-5">
+          <div className="flex items-center gap-2 rounded-2xl border border-line bg-card p-1.5 pl-3.5 shadow-card transition focus-within:border-clay/40 focus-within:ring-4 focus-within:ring-clay/10">
+            <Plus size={18} className="shrink-0 text-muted" />
+            <input
+              ref={inputRef}
+              value={newTitle}
+              onChange={(event) => setNewTitle(event.target.value)}
+              className="min-w-0 flex-1 bg-transparent py-2 text-[14.5px] outline-none placeholder:text-muted/80"
+              placeholder="Add something to the list…"
+              maxLength={160}
+              aria-label="New item"
+            />
+            <button
+              type="button"
+              onClick={() => setDialog({ mode: 'new', item: null })}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-paper-2 hover:text-ink"
+              aria-label="Add with a photo or details"
+              title="Add with a photo or details"
+            >
+              <ImagePlus size={17} />
+            </button>
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm h-9 shrink-0 px-4"
+              disabled={adding || !newTitle.trim()}
+            >
+              {adding ? <Loader2 size={13} className="animate-spin" /> : null}
+              Add
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="mt-5 flex items-center gap-2 rounded-2xl border border-line bg-paper-2/60 px-4 py-3 text-[12.5px] text-ink-2">
+          <Eye size={15} className="shrink-0 text-muted" />
+          You have view-only access. Ask the owner for edit rights to change this list.
+        </div>
+      )}
+
+      <div className="mt-6 mb-2.5 flex items-center justify-between px-1">
+        <p className="text-[11px] font-semibold tracking-[0.14em] text-muted uppercase">
+          {items.length ? `${items.length} items` : 'Items'}
+        </p>
+        {checked > 0 && canEdit ? (
+          <button
+            type="button"
+            onClick={() => setConfirmClear(true)}
+            className={cn('text-[11.5px] font-medium text-muted transition hover:text-clay')}
+          >
+            Clear bought ({checked})
+          </button>
+        ) : null}
+      </div>
+
+      {items.length ? (
+        <ItemsList
+          items={items}
+          list={list}
+          canEdit={canEdit}
+          onToggle={toggle}
+          onOpen={(item) => setDialog({ mode: 'edit', item })}
+          onReorder={reorder}
+        />
+      ) : (
+        <div className="rounded-3xl border border-dashed border-line-strong/70 bg-card/40 px-6 py-14 text-center">
+          <span className="text-[30px]">{list.emoji}</span>
+          <p className="mt-2 text-[15px] font-medium text-ink">Nothing on this list yet</p>
+          <p className="mx-auto mt-1 max-w-xs text-[12.5px] leading-relaxed text-muted">
+            {canEdit ? 'Use the box above to add the first thing you are looking for.' : 'The owner has not added anything yet.'}
+          </p>
+        </div>
+      )}
+
+      {spent > 0 ? (
+        <div className="mt-6 flex items-center justify-between rounded-2xl border border-line bg-card px-4 py-3">
+          <span className="text-[12.5px] text-muted">Bought so far</span>
+          <span className="font-display text-[16px] font-semibold tabular-nums text-ink">
+            {formatPrice(spent, list.currency)}
+          </span>
+        </div>
+      ) : null}
+
+      <p className="mt-8 text-center text-[11px] text-muted">
+        {canEdit ? 'Drag the handle to reorder · click an item for notes and photos' : 'Tap an item to see its details'}
+      </p>
+
+      {canEdit ? (
+        <ListFormDialog
+          open={formOpen}
+          list={list}
+          onClose={() => setFormOpen(false)}
+          onSaved={(next) => setList(next)}
+        />
+      ) : null}
+
+      {isOwner ? (
+        <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} list={list} items={items} />
+      ) : null}
+
+      <ItemDialog
+        open={Boolean(dialog)}
+        mode={dialog?.mode ?? 'new'}
+        item={dialog?.item ?? null}
+        list={list}
+        canEdit={canEdit}
+        onClose={() => setDialog(null)}
+        onSubmit={saveDialog}
+        onDelete={dialog?.item ? () => void deleteItem(dialog.item as Item) : undefined}
+      />
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title={`Delete “${list.title}”?`}
+        description="This removes the list and its items for everyone, including people you shared it with. This cannot be undone."
+        confirmLabel="Delete list"
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={() => void deleteList()}
+      />
+
+      <ConfirmDialog
+        open={confirmClear}
+        title="Remove the bought items?"
+        description={`This deletes ${pluralize(checked, 'checked item')} from the list. The purchase details go with them.`}
+        confirmLabel="Remove them"
+        onClose={() => setConfirmClear(false)}
+        onConfirm={() => void clearBought()}
+      />
+    </div>
+  )
+}

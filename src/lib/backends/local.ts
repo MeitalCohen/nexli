@@ -1,0 +1,311 @@
+import { blobToDataUrl, compressImage, emojiArt } from '../image'
+import type { Backend, NewListInput, SignUpResult } from '../backend'
+import type {
+  AppUser,
+  Item,
+  ItemPatch,
+  ListPatch,
+  ListSummary,
+  LoadedList,
+  Member,
+  NewItem,
+  Scope,
+  ShareLink,
+  ShoppingList,
+} from '../types'
+import { nowIso, uid } from '../utils'
+
+const KEY = 'gather.local.v1'
+const LOCAL_USER: AppUser = { id: 'local-user', email: 'you@this-browser', name: 'You' }
+
+interface LocalDB {
+  lists: ShoppingList[]
+  items: Item[]
+}
+
+function emptyDB(): LocalDB {
+  return { lists: [], items: [] }
+}
+
+function readDB(): LocalDB {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (!raw) return seedDB()
+    const parsed = JSON.parse(raw) as LocalDB
+    if (!parsed || !Array.isArray(parsed.lists) || !Array.isArray(parsed.items)) return seedDB()
+    return parsed
+  } catch {
+    return seedDB()
+  }
+}
+
+function writeDB(db: LocalDB) {
+  localStorage.setItem(KEY, JSON.stringify(db))
+  window.dispatchEvent(new Event('gather:local-change'))
+}
+
+function seedDB(): LocalDB {
+  const db = emptyDB()
+  const make = (
+    title: string,
+    subject: string,
+    emoji: string,
+    color: ShoppingList['color'],
+    currency: string,
+    rows: Array<Partial<Item> & { title: string }>,
+  ) => {
+    const list: ShoppingList = {
+      id: uid(),
+      title,
+      subject,
+      emoji,
+      color,
+      currency,
+      ownerId: LOCAL_USER.id,
+      role: 'owner',
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    }
+    db.lists.push(list)
+    rows.forEach((row, index) => {
+      db.items.push({
+        id: uid(),
+        listId: list.id,
+        title: row.title,
+        imageUrl: row.imageUrl ?? null,
+        note: row.note ?? '',
+        checked: row.checked ?? false,
+        store: row.store ?? null,
+        purchasedAt: row.purchasedAt ?? null,
+        price: row.price ?? null,
+        position: index,
+        createdAt: nowIso(),
+      })
+    })
+    return list
+  }
+
+  const clay = ['#f7ddd2', '#eab9a4']
+  const sage = ['#e2ecd9', '#c2d8b9']
+  const amber = ['#fbe9c6', '#f0cf92']
+
+  make('Board games', 'Games night', '🎲', 'clay', 'USD', [
+    {
+      title: 'Catan',
+      imageUrl: emojiArt('🎲', clay[0], clay[1]),
+      note: 'Seafarers expansion if they have it',
+    },
+    {
+      title: 'Ticket to Ride',
+      checked: true,
+      store: 'The Puzzle Shop',
+      purchasedAt: '2025-11-14',
+      price: 44.9,
+    },
+    { title: 'Wingspan', imageUrl: emojiArt('🦜', clay[0], clay[1]), note: 'The one with the pretty bird art' },
+    { title: 'Azul', checked: true, store: 'Amazon', purchasedAt: '2025-11-02', price: 31.5 },
+    { title: 'Codenames' },
+    { title: 'Dixit', note: 'Ask Meital which edition' },
+  ])
+
+  make('Weekly groceries', 'Kitchen', '🛒', 'sage', 'USD', [
+    { title: 'Sourdough bread', checked: true, store: 'Corner bakery', purchasedAt: '2025-12-02', price: 6 },
+    { title: 'Oat milk', imageUrl: emojiArt('🥛', sage[0], sage[1]) },
+    { title: 'Olive oil', note: 'The big tin, not the bottle' },
+    { title: 'Cherry tomatoes', checked: true },
+    { title: 'Coffee beans', checked: true, store: 'Roasters', price: 18 },
+    { title: 'Dark chocolate', note: '70% and up' },
+  ])
+
+  make('Birthday for Noa', 'Presents', '🎁', 'amber', 'USD', [
+    { title: 'Wrapping paper', checked: true, store: 'Paper & Co', purchasedAt: '2025-12-01', price: 4.5 },
+    { title: 'Ceramic mug', imageUrl: emojiArt('☕', amber[0], amber[1]), note: 'Speckled glaze' },
+    { title: 'Mystery novel', note: 'She loves the slow-burn ones' },
+  ])
+
+  writeDB(db)
+  return db
+}
+
+function findList(db: LocalDB, id: string): ShoppingList {
+  const list = db.lists.find((l) => l.id === id)
+  if (!list) throw new Error('That list no longer exists.')
+  return list
+}
+
+function sortItems(items: Item[]): Item[] {
+  return [...items].sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt))
+}
+
+export const localBackend: Backend = {
+  mode: 'local',
+
+  async currentUser() {
+    return LOCAL_USER
+  },
+  onAuthStateChange() {
+    return () => {}
+  },
+  async signIn() {
+    throw new Error('Sign-in is only available when the app is connected to Supabase.')
+  },
+  async signUp(): Promise<SignUpResult> {
+    throw new Error('Sign-up is only available when the app is connected to Supabase.')
+  },
+  async signOut() {},
+
+  async listSummaries(): Promise<ListSummary[]> {
+    const db = readDB()
+    return [...db.lists]
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .map((list) => {
+        const items = sortItems(db.items.filter((i) => i.listId === list.id))
+        return {
+          ...list,
+          itemCount: items.length,
+          checkedCount: items.filter((i) => i.checked).length,
+          coverImages: items.map((i) => i.imageUrl).filter((x): x is string => Boolean(x)).slice(0, 4),
+        }
+      })
+  },
+
+  async loadList(scope: Scope): Promise<LoadedList | null> {
+    if (scope.kind !== 'own') return null
+    const db = readDB()
+    const list = db.lists.find((l) => l.id === scope.listId)
+    if (!list) return null
+    return { list, items: sortItems(db.items.filter((i) => i.listId === list.id)) }
+  },
+
+  async createList(input: NewListInput): Promise<ShoppingList> {
+    const db = readDB()
+    const list: ShoppingList = {
+      id: uid(),
+      ...input,
+      ownerId: LOCAL_USER.id,
+      role: 'owner',
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    }
+    db.lists.unshift(list)
+    writeDB(db)
+    return list
+  },
+
+  async updateList(scope: Scope, patch: ListPatch): Promise<void> {
+    if (scope.kind !== 'own') return
+    const db = readDB()
+    const list = findList(db, scope.listId)
+    Object.assign(list, patch, { updatedAt: nowIso() })
+    writeDB(db)
+  },
+
+  async deleteList(listId: string): Promise<void> {
+    const db = readDB()
+    db.lists = db.lists.filter((l) => l.id !== listId)
+    db.items = db.items.filter((i) => i.listId !== listId)
+    writeDB(db)
+  },
+
+  async addItem(scope: Scope, input: NewItem): Promise<Item> {
+    if (scope.kind !== 'own') throw new Error('Read-only list.')
+    const db = readDB()
+    findList(db, scope.listId)
+    const items = db.items.filter((i) => i.listId === scope.listId)
+    const item: Item = {
+      id: uid(),
+      listId: scope.listId,
+      title: input.title.trim(),
+      imageUrl: input.imageUrl ?? null,
+      note: input.note ?? '',
+      checked: input.checked ?? false,
+      store: input.store ?? null,
+      purchasedAt: input.purchasedAt ?? null,
+      price: input.price ?? null,
+      position: items.length ? Math.max(...items.map((i) => i.position)) + 1 : 0,
+      createdAt: nowIso(),
+    }
+    db.items.push(item)
+    findList(db, scope.listId).updatedAt = nowIso()
+    writeDB(db)
+    return item
+  },
+
+  async updateItem(scope: Scope, itemId: string, patch: ItemPatch): Promise<void> {
+    if (scope.kind !== 'own') return
+    const db = readDB()
+    const item = db.items.find((i) => i.id === itemId && i.listId === scope.listId)
+    if (!item) return
+    Object.assign(item, patch)
+    findList(db, scope.listId).updatedAt = nowIso()
+    writeDB(db)
+  },
+
+  async deleteItem(scope: Scope, itemId: string): Promise<void> {
+    if (scope.kind !== 'own') return
+    const db = readDB()
+    db.items = db.items.filter((i) => !(i.id === itemId && i.listId === scope.listId))
+    writeDB(db)
+  },
+
+  async reorderItems(scope: Scope, orderedIds: string[]): Promise<void> {
+    if (scope.kind !== 'own') return
+    const db = readDB()
+    orderedIds.forEach((id, index) => {
+      const item = db.items.find((i) => i.id === id && i.listId === scope.listId)
+      if (item) item.position = index
+    })
+    writeDB(db)
+  },
+
+  async listMembers(): Promise<Member[]> {
+    return []
+  },
+  async addMember(): Promise<void> {
+    throw new Error('Inviting people needs the cloud version.')
+  },
+  async updateMemberRole(): Promise<void> {
+    throw new Error('Inviting people needs the cloud version.')
+  },
+  async removeMember(): Promise<void> {
+    throw new Error('Inviting people needs the cloud version.')
+  },
+  async getShareLink(): Promise<ShareLink | null> {
+    return null
+  },
+  async setShareLink(): Promise<ShareLink | null> {
+    throw new Error('Share links need the cloud version.')
+  },
+
+  async uploadImage(file: File): Promise<string> {
+    return blobToDataUrl(await compressImage(file, 900, 0.8))
+  },
+
+  subscribeItems(_listId: string, onChange: () => void) {
+    const handler = () => onChange()
+    window.addEventListener('gather:local-change', handler)
+    window.addEventListener('storage', handler)
+    return () => {
+      window.removeEventListener('gather:local-change', handler)
+      window.removeEventListener('storage', handler)
+    }
+  },
+
+  async importList(list: ShoppingList, items: Item[]): Promise<ShoppingList> {
+    const db = readDB()
+    const copy: ShoppingList = {
+      ...list,
+      id: uid(),
+      ownerId: LOCAL_USER.id,
+      role: 'owner',
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    }
+    db.lists.unshift(copy)
+    items.forEach((item, index) => {
+      db.items.push({ ...item, id: uid(), listId: copy.id, position: index })
+    })
+    writeDB(db)
+    return copy
+  },
+}

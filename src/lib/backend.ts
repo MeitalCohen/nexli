@@ -1,0 +1,62 @@
+import type {
+  AppUser,
+  Item,
+  ItemPatch,
+  ListColor,
+  ListPatch,
+  ListSummary,
+  LoadedList,
+  Member,
+  NewItem,
+  Scope,
+  ShareLink,
+  ShoppingList,
+} from './types'
+
+export type SignUpResult = { needsConfirmation: boolean }
+
+export interface NewListInput {
+  title: string
+  subject: string
+  emoji: string
+  color: ListColor
+  currency: string
+}
+
+/**
+ * Everything the UI needs, in one shape. `local.ts` keeps it in localStorage,
+ * `cloud.ts` talks to Supabase. Pages never care which one is running.
+ */
+export interface Backend {
+  mode: 'local' | 'cloud'
+
+  currentUser(): Promise<AppUser | null>
+  onAuthStateChange(cb: (user: AppUser | null) => void): () => void
+  signIn(email: string, password: string): Promise<void>
+  signUp(email: string, password: string): Promise<SignUpResult>
+  signOut(): Promise<void>
+
+  listSummaries(): Promise<ListSummary[]>
+  loadList(scope: Scope): Promise<LoadedList | null>
+  createList(input: NewListInput): Promise<ShoppingList>
+  updateList(scope: Scope, patch: ListPatch): Promise<void>
+  deleteList(listId: string): Promise<void>
+
+  addItem(scope: Scope, input: NewItem): Promise<Item>
+  updateItem(scope: Scope, itemId: string, patch: ItemPatch): Promise<void>
+  deleteItem(scope: Scope, itemId: string): Promise<void>
+  reorderItems(scope: Scope, orderedIds: string[]): Promise<void>
+
+  listMembers(listId: string): Promise<Member[]>
+  addMember(listId: string, email: string, role: Member['role']): Promise<void>
+  updateMemberRole(listId: string, email: string, role: Member['role']): Promise<void>
+  removeMember(listId: string, email: string): Promise<void>
+  getShareLink(listId: string): Promise<ShareLink | null>
+  setShareLink(listId: string, role: ShareLink['role'], enabled: boolean): Promise<ShareLink | null>
+
+  uploadImage(file: File): Promise<string>
+  subscribeItems(listId: string, onChange: () => void): () => void
+
+  /** Import one of your own lists into a different account (used by "copy shared list"). */
+  importList(list: ShoppingList, items: Item[]): Promise<ShoppingList>
+}

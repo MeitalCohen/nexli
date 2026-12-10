@@ -1,0 +1,12 @@
+node_modules
+dist
+.npm-cache
+.env
+.env.local
+.DS_Store
+*.log
+.shots
+.chrome-profile
+.chrome-profile-test
+.chrome-crash
+.dev-server.log

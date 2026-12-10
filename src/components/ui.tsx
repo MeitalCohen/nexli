@@ -1,0 +1,374 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Check, X } from 'lucide-react'
+import { cn, colorTheme, initials } from '../lib/utils'
+import type { ListColor } from '../lib/types'
+
+/* ------------------------------------------------------------------ Modal */
+
+export function Modal({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+  footer,
+  size = 'md',
+}: {
+  open: boolean
+  onClose: () => void
+  title: string
+  subtitle?: string
+  children: ReactNode
+  footer?: ReactNode
+  size?: 'sm' | 'md' | 'lg'
+}) {
+  const panel = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        onClose()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const focusTimer = window.setTimeout(() => {
+      const target = panel.current?.querySelector<HTMLElement>('input, textarea, select, [data-autofocus]')
+      target?.focus()
+    }, 60)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = previous
+      window.clearTimeout(focusTimer)
+    }
+  }, [open, onClose])
+
+  if (!open) return null
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
+      <div className="animate-fade absolute inset-0 bg-ink/35 backdrop-blur-[2px]" onClick={onClose} aria-hidden />
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={cn(
+          'animate-sheet relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-line bg-card shadow-pop sm:rounded-3xl',
+          size === 'sm' && 'sm:max-w-sm',
+          size === 'md' && 'sm:max-w-lg',
+          size === 'lg' && 'sm:max-w-2xl',
+        )}
+      >
+        <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-3 sm:px-6">
+          <div>
+            <h2 className="text-[22px] leading-tight">{title}</h2>
+            {subtitle ? <p className="mt-1 text-[13px] text-muted">{subtitle}</p> : null}
+          </div>
+          <button type="button" onClick={onClose} className="btn btn-ghost btn-icon -mt-1 -mr-1.5" aria-label="Close">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="overflow-y-auto px-5 pb-5 sm:px-6">{children}</div>
+        {footer ? (
+          <div className="flex items-center justify-between gap-3 border-t border-line-soft bg-paper/60 px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
+            {footer}
+          </div>
+        ) : null}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+/* -------------------------------------------------------------- Confirm */
+
+export function ConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel = 'Delete',
+  onConfirm,
+  onClose,
+}: {
+  open: boolean
+  title: string
+  description: string
+  confirmLabel?: string
+  onConfirm: () => void
+  onClose: () => void
+}) {
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={title}
+      size="sm"
+      footer={
+        <>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={onConfirm} data-autofocus>
+            {confirmLabel}
+          </button>
+        </>
+      }
+    >
+      <p className="pb-2 text-[14px] leading-relaxed text-ink-2">{description}</p>
+    </Modal>
+  )
+}
+
+/* ---------------------------------------------------------------- Menu */
+
+export interface MenuAction {
+  label: string
+  icon?: ReactNode
+  onSelect: () => void
+  danger?: boolean
+  disabled?: boolean
+}
+
+export function Menu({
+  actions,
+  trigger,
+  align = 'right',
+}: {
+  actions: MenuAction[]
+  trigger: ReactNode
+  align?: 'left' | 'right'
+}) {
+  const [open, setOpen] = useState(false)
+  const wrap = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (event: MouseEvent) => {
+      if (!wrap.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  return (
+    <div className="relative" ref={wrap}>
+      <div onClick={() => setOpen((v) => !v)}>{trigger}</div>
+      {open ? (
+        <div
+          className={cn(
+            'animate-rise absolute top-full z-30 mt-1.5 w-56 rounded-2xl border border-line bg-card p-1.5 shadow-lift',
+            align === 'right' ? 'right-0' : 'left-0',
+          )}
+          role="menu"
+        >
+          {actions.map((action) => (
+            <button
+              key={action.label}
+              type="button"
+              role="menuitem"
+              disabled={action.disabled}
+              className={cn('menu-item disabled:opacity-40', action.danger && 'text-clay-deep hover:bg-clay-soft')}
+              onClick={() => {
+                setOpen(false)
+                action.onSelect()
+              }}
+            >
+              {action.icon}
+              {action.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/* --------------------------------------------------------------- Avatar */
+
+export function Avatar({ email, size = 32 }: { email: string; size?: number }) {
+  const palette = ['#c4553a', '#557a5c', '#c9902f', '#37667f', '#7a4b6b']
+  const hash = [...email].reduce((acc, char) => acc + char.charCodeAt(0), 0)
+  return (
+    <span
+      className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white"
+      style={{
+        width: size,
+        height: size,
+        background: palette[hash % palette.length],
+        fontSize: size * 0.36,
+        letterSpacing: '0.01em',
+      }}
+      title={email}
+      aria-hidden
+    >
+      {initials(email)}
+    </span>
+  )
+}
+
+/* ---------------------------------------------------------------- bits */
+
+export function Switch({
+  checked,
+  onChange,
+  label,
+  tone = 'sage',
+}: {
+  checked: boolean
+  onChange: (next: boolean) => void
+  label: string
+  tone?: 'sage' | 'clay'
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        'relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200',
+        checked ? (tone === 'sage' ? 'bg-sage' : 'bg-clay') : 'bg-line',
+      )}
+    >
+      <span
+        className={cn(
+          'absolute top-0.5 left-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-200',
+          checked && 'translate-x-5',
+        )}
+      >
+        {checked ? <Check size={11} className={tone === 'sage' ? 'text-sage' : 'text-clay'} /> : null}
+      </span>
+    </button>
+  )
+}
+
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: Array<{ value: T; label: string; icon?: ReactNode }>
+  value: T
+  onChange: (next: T) => void
+  label: string
+}) {
+  return (
+    <div className="inline-flex rounded-full bg-paper-2 p-1" role="radiogroup" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role="radio"
+          aria-checked={value === option.value}
+          onClick={() => onChange(option.value)}
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition',
+            value === option.value ? 'bg-card text-ink shadow-sm' : 'text-muted hover:text-ink',
+          )}
+        >
+          {option.icon}
+          {option.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function EmojiTile({
+  emoji,
+  color,
+  size = 48,
+  rounded = 'rounded-2xl',
+}: {
+  emoji: string
+  color: ListColor | string
+  size?: number
+  rounded?: string
+}) {
+  const theme = colorTheme(color)
+  return (
+    <span
+      className={cn('inline-flex shrink-0 items-center justify-center', rounded)}
+      style={{
+        width: size,
+        height: size,
+        background: `linear-gradient(140deg, ${theme.from}, ${theme.to})`,
+        fontSize: size * 0.48,
+        lineHeight: 1,
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.5)',
+      }}
+      aria-hidden
+    >
+      {emoji}
+    </span>
+  )
+}
+
+export function ProgressBar({
+  checked,
+  total,
+  color,
+  className,
+}: {
+  checked: number
+  total: number
+  color: ListColor | string
+  className?: string
+}) {
+  const theme = colorTheme(color)
+  const pct = total === 0 ? 0 : Math.round((checked / total) * 100)
+  return (
+    <div className={cn('h-1.5 w-full overflow-hidden rounded-full bg-paper-2', className)}>
+      <div
+        className="h-full rounded-full transition-[width] duration-500"
+        style={{ width: `${pct}%`, background: theme.solid }}
+      />
+    </div>
+  )
+}
+
+export function CheckBadge({ checked, color, onClick, disabled }: {
+  checked: boolean
+  color: ListColor | string
+  onClick: () => void
+  disabled?: boolean
+}) {
+  const theme = colorTheme(color)
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={checked ? 'Mark as not bought' : 'Mark as bought'}
+      className={cn(
+        'group/check flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[7px] border transition-all duration-150',
+        checked ? 'border-transparent' : 'border-line-strong/70 bg-white hover:border-ink/30',
+        disabled && !checked && 'cursor-default opacity-60',
+        !disabled && 'active:scale-90',
+      )}
+      style={checked ? { background: theme.solid } : undefined}
+    >
+      <Check
+        size={14}
+        strokeWidth={3}
+        className={cn('transition-all', checked ? 'animate-pop scale-100 text-white' : 'scale-50 text-transparent')}
+      />
+    </button>
+  )
+}
