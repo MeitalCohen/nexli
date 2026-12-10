@@ -100,7 +100,7 @@ export function ItemRow({
             <p
               className={cn(
                 'truncate text-[14.5px] leading-snug font-medium transition-colors',
-                item.checked ? 'text-muted line-through decoration-line-strong' : 'text-ink',
+                item.checked ? 'text-ink-2 line-through decoration-line-strong decoration-[1.5px]' : 'text-ink',
               )}
             >
               {item.title}

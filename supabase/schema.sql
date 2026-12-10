@@ -95,6 +95,47 @@ create trigger items_stamp_author
   before insert on public.items
   for each row execute function public.stamp_item_author();
 
+-- Item names are unique within a list; deleted items do not reserve a name.
+create or replace function public.items_unique_name()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.deleted_at is not null then
+    return new;
+  end if;
+  if exists (
+    select 1
+      from public.items i
+     where i.list_id = new.list_id
+       and i.deleted_at is null
+       and i.id <> new.id
+       and lower(btrim(i.title)) = lower(btrim(new.title))
+  ) then
+    raise exception 'An item with this name is already on the list' using errcode = '23505';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists items_unique_name on public.items;
+create trigger items_unique_name
+  before insert or update of title, deleted_at on public.items
+  for each row execute function public.items_unique_name();
+
+-- The index also closes the race between two people adding the same name.
+do $$
+begin
+  create unique index if not exists items_unique_title_idx
+    on public.items (list_id, lower(btrim(title)))
+    where deleted_at is null;
+exception when unique_violation then
+  raise notice 'Skipped items_unique_title_idx: duplicate item names already exist.';
+end;
+$$;
+
 create or replace function public.stamp_list_owner_name()
 returns trigger
 language plpgsql

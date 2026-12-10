@@ -86,6 +86,22 @@ export function initials(value: string | null | undefined): string {
   return (parts[0]?.[0] ?? '?').toUpperCase()
 }
 
+export function normalizeItemName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+/** An item with the same name already on the list (deleted ones do not count). */
+export function findDuplicateItem(items: Item[], title: string, excludeId?: string): Item | undefined {
+  const name = normalizeItemName(title)
+  if (!name) return undefined
+  return items.find(
+    (item) =>
+      !item.deletedAt &&
+      item.id !== excludeId &&
+      normalizeItemName(item.title) === name,
+  )
+}
+
 export function contributorList(items: Item[]): Contributor[] {
   const byAuthor = new Map<string, Contributor>()
   for (const item of items) {

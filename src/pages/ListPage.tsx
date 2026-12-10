@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowUpDown,
   CalendarPlus,
+  CircleAlert,
   Eye,
   GripVertical,
   ImagePlus,
@@ -19,7 +20,7 @@ import {
   X,
 } from 'lucide-react'
 import type { Item, Scope } from '../lib/types'
-import { cn, contributorList, orderItems, pluralize, withPositions } from '../lib/utils'
+import { cn, contributorList, findDuplicateItem, orderItems, pluralize, withPositions } from '../lib/utils'
 import { usePageTitle } from '../lib/title'
 import { useApp } from '../state/AppContext'
 import { useListData } from '../hooks/useListData'
@@ -32,7 +33,7 @@ import { ListFormDialog } from '../components/ListFormDialog'
 import { ShareDialog } from '../components/ShareDialog'
 import { ItemDialog, type ItemDraft } from '../components/ItemDialog'
 import { PurchaseDialog } from '../components/PurchaseDialog'
-import { ConfirmDialog, Menu, Modal } from '../components/ui'
+import { BoughtHeading, ConfirmDialog, Menu, Modal } from '../components/ui'
 
 export function ListPage({ listId }: { listId: string }) {
   const { backend, notify } = useApp()
@@ -51,6 +52,7 @@ export function ListPage({ listId }: { listId: string }) {
   const [dialog, setDialog] = useState<{ mode: 'new' | 'edit'; item: Item | null } | null>(null)
   const [newTitle, setNewTitle] = useState('')
   const [adding, setAdding] = useState(false)
+  const [addError, setAddError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [sortMode, setSortMode] = useItemSort(listId)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -85,6 +87,12 @@ export function ListPage({ listId }: { listId: string }) {
     event.preventDefault()
     const title = newTitle.trim()
     if (!title || adding) return
+    const duplicate = findDuplicateItem(items, title)
+    if (duplicate) {
+      setAddError(`“${duplicate.title}” is already on this list.`)
+      return
+    }
+    setAddError(null)
     setAdding(true)
     markBusy(true)
     try {
@@ -151,6 +159,8 @@ export function ListPage({ listId }: { listId: string }) {
 
   async function saveDialog(draft: ItemDraft) {
     if (!dialog || !list) return
+    const duplicate = findDuplicateItem(items, draft.title, dialog.item?.id)
+    if (duplicate) throw new Error(`“${duplicate.title}” is already on this list.`)
     const wasChecked = dialog.item?.checked ?? false
     const checkedAt = draft.checked
       ? wasChecked
@@ -390,13 +400,17 @@ export function ListPage({ listId }: { listId: string }) {
       />
 
       {canEdit ? (
-        <form onSubmit={addFromInput} className="mt-5">
+        <>
+          <form onSubmit={addFromInput} className="mt-5">
           <div className="flex items-center gap-2 rounded-2xl border border-line bg-card p-1.5 pl-3.5 shadow-card transition focus-within:border-clay/40 focus-within:ring-4 focus-within:ring-clay/10">
             <Plus size={18} className="shrink-0 text-muted" />
             <input
               ref={inputRef}
               value={newTitle}
-              onChange={(event) => setNewTitle(event.target.value)}
+              onChange={(event) => {
+                setNewTitle(event.target.value)
+                if (addError) setAddError(null)
+              }}
               className="min-w-0 flex-1 bg-transparent py-2 text-[14.5px] outline-none placeholder:text-muted/80"
               placeholder="Add something to the list…"
               maxLength={160}
@@ -420,7 +434,14 @@ export function ListPage({ listId }: { listId: string }) {
               Add
             </button>
           </div>
-        </form>
+          {addError ? (
+            <p className="mt-2 flex items-center gap-1.5 px-1 text-[12px] font-medium text-clay-deep">
+              <CircleAlert size={13} />
+              {addError}
+            </p>
+          ) : null}
+          </form>
+        </>
       ) : (
         <div className="mt-5 flex items-center gap-2 rounded-2xl border border-line bg-paper-2/60 px-4 py-3 text-[12.5px] text-ink-2">
           <Eye size={15} className="shrink-0 text-muted" />
@@ -527,11 +548,7 @@ export function ListPage({ listId }: { listId: string }) {
           ) : null}
           {visibleBought.length ? (
             <>
-              <div className="mt-5 mb-2 flex items-center gap-2.5 px-1">
-                <span className="text-[10.5px] font-semibold tracking-[0.14em] text-muted uppercase">Bought</span>
-                <span className="h-px flex-1 bg-line" />
-                <span className="text-[11px] tabular-nums text-muted">{visibleBought.length}</span>
-              </div>
+              <BoughtHeading count={visibleBought.length} />
               <ItemsList
                 items={visibleBought}
                 list={list}

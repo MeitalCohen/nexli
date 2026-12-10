@@ -466,3 +466,20 @@ export function CheckBadge({ checked, color, onClick, disabled }: {
     </button>
   )
 }
+
+/** The "Bought" section that closes a list — a clear, quiet-but-solid divider. */
+export function BoughtHeading({ count }: { count: number }) {
+  return (
+    <div className="mt-7 mb-2.5 flex items-center gap-2.5 px-1">
+      <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-sage-soft text-sage ring-1 ring-sage/15">
+        <Check size={14} strokeWidth={3} />
+      </span>
+      <span className="text-[13.5px] font-semibold tracking-[0.01em] text-ink">Bought</span>
+      <span className="rounded-full bg-paper-2 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-ink-2 ring-1 ring-line-soft">
+        {count}
+      </span>
+      <span className="h-px flex-1 bg-line" />
+    </div>
+  )
+}
+

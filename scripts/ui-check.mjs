@@ -157,6 +157,21 @@ try {
   await page.screenshot({ path: path.join(SHOTS, 'list.png'), fullPage: true })
 
   // ------------------------------------------------------------- add an item
+  const beforeDuplicate = await page.$$eval('li', (els) => els.length)
+  await page.type('input[aria-label="New item"]', 'catan')
+  await page.keyboard.press('Enter')
+  await wait(400)
+  const duplicateWarning = await bodyText()
+  const afterDuplicate = await page.$$eval('li', (els) => els.length)
+  check(
+    'a duplicate name is refused with a warning',
+    duplicateWarning.includes('already on this list') && afterDuplicate === beforeDuplicate,
+    `${beforeDuplicate} → ${afterDuplicate} rows`,
+  )
+  await page.click('input[aria-label="New item"]')
+  await page.keyboard.press('End')
+  for (let i = 0; i < 10; i++) await page.keyboard.press('Backspace')
+
   await page.type('input[aria-label="New item"]', 'Everdell')
   await page.keyboard.press('Enter')
   await wait(600)
@@ -321,6 +336,16 @@ try {
   await settle()
   check('item dialog opens', (await text('[role="dialog"] h2')) === 'Item details')
   await page.screenshot({ path: path.join(SHOTS, 'item-dialog.png') })
+
+  await page.click('#item-title')
+  await page.keyboard.press('End')
+  for (let i = 0; i < 30; i++) await page.keyboard.press('Backspace')
+  await page.keyboard.type('Wingspan')
+  await clickByText('button', 'Save changes', '[role="dialog"]')
+  await wait(600)
+  const renameError = await text('[role="dialog"]')
+  check('renaming an item to an existing name is refused', renameError.includes('already on this list'))
+
   await page.keyboard.press('Escape')
   await wait(400)
 

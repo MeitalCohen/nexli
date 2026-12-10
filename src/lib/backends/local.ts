@@ -295,11 +295,19 @@ export const localBackend: Backend = {
     if (scope.kind !== 'own') throw new Error('Read-only list.')
     const db = readDB()
     findList(db, scope.listId)
+    const title = input.title.trim()
+    const clash = db.items.find(
+      (i) =>
+        i.listId === scope.listId &&
+        !i.deletedAt &&
+        i.title.trim().toLowerCase() === title.toLowerCase(),
+    )
+    if (clash) throw new Error(`“${clash.title}” is already on this list.`)
     const items = db.items.filter((i) => i.listId === scope.listId)
     const item: Item = {
       id: uid(),
       listId: scope.listId,
-      title: input.title.trim(),
+      title,
       imageUrl: input.imageUrl ?? null,
       note: input.note ?? '',
       checked: input.checked ?? false,
@@ -325,6 +333,18 @@ export const localBackend: Backend = {
     const db = readDB()
     const item = db.items.find((i) => i.id === itemId && i.listId === scope.listId)
     if (!item) return
+    if (patch.title !== undefined) {
+      const next = patch.title.trim()
+      const clash = db.items.find(
+        (i) =>
+          i.listId === scope.listId &&
+          i.id !== itemId &&
+          !i.deletedAt &&
+          i.title.trim().toLowerCase() === next.toLowerCase(),
+      )
+      if (clash) throw new Error(`“${clash.title}” is already on this list.`)
+      patch = { ...patch, title: next }
+    }
     Object.assign(item, patch)
     findList(db, scope.listId).updatedAt = nowIso()
     writeDB(db)

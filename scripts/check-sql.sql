@@ -360,5 +360,44 @@ select public.expect(
   'revoking the link ends the session'
 );
 
+-- --------------------------------------------------------------------------
+-- Item names are unique inside a list
+-- --------------------------------------------------------------------------
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","email":"owner@test.dev","role":"authenticated","user_metadata":{"name":"Nimrod Vein"}}';
+
+insert into public.lists (id, owner_id, title)
+values ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', '11111111-1111-4111-8111-111111111111', 'Uniqueness');
+insert into public.items (id, list_id, title, position) values
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc1', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'Catan', 0),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc2', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'Wingspan', 1);
+
+select public.expect_fail(
+  'insert into public.items (list_id, title) values (''dddddddd-dddd-4ddd-8ddd-dddddddddddd'', ''catan'')',
+  'duplicate names are rejected (case-insensitive)'
+);
+select public.expect_fail(
+  'update public.items set title = ''CATAN'' where id = ''cccccccc-cccc-4ccc-8ccc-ccccccccccc2''',
+  'renaming an item to a duplicate is rejected'
+);
+
+update public.items set deleted_at = now()
+ where id = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
+insert into public.items (list_id, title) values ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'Catan');
+select public.expect(
+  (select count(*) from public.items where list_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' and deleted_at is null) = 2,
+  'a deleted name can be used again'
+);
+
+insert into public.lists (id, owner_id, title)
+values ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', '11111111-1111-4111-8111-111111111111', 'Other');
+insert into public.items (list_id, title) values ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', 'Catan');
+select public.expect(
+  (select count(*) from public.items where list_id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee') = 1,
+  'the same name is allowed on another list'
+);
+
 reset role;
 \echo 'SQL checks passed'

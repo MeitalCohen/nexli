@@ -19,6 +19,8 @@ account. Arrange them however you like; Nexli keeps count.
   far* card keeps a separate total for each currency.
 - **Find anything fast** — search your lists on the home page, or search inside a list by
   name (bought and open items alike).
+- **No accidental duplicates** — a name can only appear once per list (case-insensitive).
+  Adding or renaming to a name that already exists is refused with a warning.
 - **Sort the open items** — by name (A–Z) or by when they were added; bought items keep
   their newest-first order.
 - **Rearrange anything** — drag the handle, or use the keyboard (space, arrows).
@@ -350,6 +352,8 @@ rewrite rules.
   to move a list between browsers.
 - **Currency is per item.** Each list has a default (used for new items), but any item can
   be priced in shekels or dollars, and the totals card shows one sum per currency.
+- **Names are unique per list**, checked in the interface and enforced by the database.
+  Deleted items do not reserve their name, so you can re-add something you removed.
 - **Viewers** can open item details but cannot change anything; the API enforces this too,
   not just the UI.
 - **Deleting a list** removes it for everyone it was shared with.
