@@ -102,6 +102,13 @@ export function contributorList(items: Item[]): Contributor[] {
   return [...byAuthor.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
 }
 
+export function parsePriceInput(input: string): number | null {
+  const cleaned = input.replace(',', '.').replace(/[^\d.]/g, '')
+  if (!cleaned) return null
+  const value = Number.parseFloat(cleaned)
+  return Number.isFinite(value) ? Math.round(value * 100) / 100 : null
+}
+
 export function pluralize(count: number, singular: string, plural = `${singular}s`): string {
   return `${count} ${count === 1 ? singular : plural}`
 }
@@ -212,14 +219,18 @@ export function isPurgeable(deletedAt: string | null): boolean {
   return Date.now() - new Date(deletedAt).getTime() > RETENTION_DAYS * 86_400_000
 }
 
-/** Open items keep their manual order; bought ones always sink to the end. */
+/** Open items keep their manual order; bought ones sink to the end, newest first. */
 export function orderItems(items: Item[]): Item[] {
-  return [...items].sort(
-    (a, b) =>
-      Number(a.checked) - Number(b.checked) ||
-      a.position - b.position ||
-      a.createdAt.localeCompare(b.createdAt),
-  )
+  return [...items].sort((a, b) => {
+    if (a.checked !== b.checked) return a.checked ? 1 : -1
+    if (a.checked) {
+      if (a.checkedAt && b.checkedAt) return b.checkedAt.localeCompare(a.checkedAt)
+      if (a.checkedAt) return -1
+      if (b.checkedAt) return 1
+      return a.position - b.position
+    }
+    return a.position - b.position || a.createdAt.localeCompare(b.createdAt)
+  })
 }
 
 /** Rewrite positions to match the visual order, so every client agrees. */

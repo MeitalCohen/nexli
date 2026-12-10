@@ -16,6 +16,7 @@ export function ItemsList({
   items,
   list,
   canEdit,
+  sortable = true,
   onToggle,
   onOpen,
   onReorder,
@@ -23,6 +24,7 @@ export function ItemsList({
   items: Item[]
   list: ShoppingList
   canEdit: boolean
+  sortable?: boolean
   onToggle: (item: Item) => void
   onOpen: (item: Item) => void
   onReorder: (orderedIds: string[]) => void
@@ -57,6 +59,7 @@ export function ItemsList({
               item={item}
               list={list}
               canEdit={canEdit}
+              canDrag={canEdit && sortable}
               onToggle={() => onToggle(item)}
               onOpen={() => onOpen(item)}
             />

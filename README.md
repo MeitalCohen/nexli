@@ -12,9 +12,9 @@ account. Arrange them however you like; Tally keeps count.
 - **Several lists at once** — name, subject, emoji, colour and currency per list.
 - **Arrange them your way** — drag the handle on any card to move a list where you want it.
   The order is personal: rearranging your page never changes someone else's.
-- **Items with detail** — photo, note, and a bought tick. Ticking an item reveals
-  *where*, *when* and *how much* (price is optional), and moves it to the **Bought**
-  group at the bottom of the list.
+- **Items with detail** — photo, note, and a bought tick. Ticking something opens a small
+  *where, when and how much* popup (skip it and add the details later), then moves the item
+  to the top of the **Bought** group — last marked, first listed.
 - **Shekels or dollars per item** — pick ₪ or $ when you record a price; the *Bought so
   far* card keeps a separate total for each currency.
 - **Rearrange anything** — drag the handle, or use the keyboard (space, arrows).
@@ -107,6 +107,7 @@ Both modes use the same UI. The backend is chosen at startup by
   changes.
 - `owner_name` on lists and `created_by` / `created_by_name` on items, stamped by triggers
   from the caller's token, so authorship cannot be spoofed.
+- `checked_at` on items, which keeps the Bought group in "last marked first" order.
 - `list_order` (one row per user and list) for each person's own arrangement, protected by
   row-level security.
 - `purge_deleted_items()`, scheduled nightly with `pg_cron` where it is available, which
@@ -129,6 +130,18 @@ Lists carry their own little history:
 Under the hood the database stamps the author from the signed-in token with a trigger, so a
 client cannot claim to be someone else. Lists created before this feature get their owner
 name backfilled from their account; older items stay unattributed.
+
+## Marking something as bought
+
+Tick the box and a small popup asks where it came from and when, with an optional price in
+shekels or dollars.
+
+![The buy-details popup](docs/purchase.png)
+
+- **Skip for now** (or closing the popup) still marks the item as bought and leaves the
+  **Where & when?** link on the row, so nothing is lost.
+- The most recently ticked item sits **first** in the Bought group; that group is ordered by
+  when it was marked, so it has no drag handle. Open items still drag freely.
 
 ## Arranging your lists
 

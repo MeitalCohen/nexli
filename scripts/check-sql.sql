@@ -241,7 +241,7 @@ select public.expect((:'added'::jsonb ->> 'createdBy') is null, 'anonymous contr
 select public.share_item_update(
   :'share_session',
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
-  '{"checked":true,"store":"The Puzzle Shop","price":44.9,"currency":"ILS","purchased_at":"2025-11-14"}'::jsonb
+  '{"checked":true,"checked_at":"2025-11-14T12:00:00Z","store":"The Puzzle Shop","price":44.9,"currency":"ILS","purchased_at":"2025-11-14"}'::jsonb
 );
 
 select public.expect(
@@ -259,6 +259,10 @@ select public.expect(
 select public.expect(
   (select public.share_read_session(:'share_session') -> 'items' -> 0 ->> 'currency') = 'ILS',
   'item currency round-trips through the link'
+);
+select public.expect(
+  (select public.share_read_session(:'share_session') -> 'items' -> 0 ->> 'checkedAt') is not null,
+  'the time an item was bought round-trips through the link'
 );
 
 select public.share_reorder(

@@ -8,6 +8,7 @@ import { useListData } from '../hooks/useListData'
 import { ItemsList } from '../components/ItemsList'
 import { ListHeader } from '../components/ListHeader'
 import { ItemDialog, type ItemDraft } from '../components/ItemDialog'
+import { PurchaseDialog } from '../components/PurchaseDialog'
 import { ConfirmDialog } from '../components/ui'
 import { DeletedItemsSection } from '../components/DeletedItemsSection'
 import { SpentTotals } from '../components/SpentTotals'
@@ -22,6 +23,7 @@ export function SharePage({ token }: { token: string }) {
   const [adding, setAdding] = useState(false)
   const [dialog, setDialog] = useState<{ mode: 'new' | 'edit'; item: Item | null } | null>(null)
   const [purging, setPurging] = useState<Item | null>(null)
+  const [purchase, setPurchase] = useState<Item | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const canEdit = list?.role === 'editor'
@@ -56,13 +58,17 @@ export function SharePage({ token }: { token: string }) {
   function toggle(item: Item) {
     if (!canEdit) return
     const next = !item.checked
+    const checkedAt = next ? new Date().toISOString() : null
     const previous = items
-    const updated = items.map((entry) => (entry.id === item.id ? { ...entry, checked: next } : entry))
+    const updated = items.map((entry) =>
+      entry.id === item.id ? { ...entry, checked: next, checkedAt } : entry,
+    )
     const ordered = withPositions(orderItems(updated.filter((entry) => !entry.deletedAt)))
     setItems([...ordered, ...updated.filter((entry) => entry.deletedAt)])
+    if (next) setPurchase(ordered.find((entry) => entry.id === item.id) ?? null)
     markBusy(true)
     Promise.all([
-      backend.updateItem(scope, item.id, { checked: next }),
+      backend.updateItem(scope, item.id, { checked: next, checkedAt }),
       backend.reorderItems(scope, ordered.map((entry) => entry.id)),
     ])
       .catch(() => {
@@ -90,15 +96,22 @@ export function SharePage({ token }: { token: string }) {
 
   async function saveDialog(draft: ItemDraft) {
     if (!dialog) return
+    const wasChecked = dialog.item?.checked ?? false
+    const checkedAt = draft.checked
+      ? wasChecked
+        ? (dialog.item?.checkedAt ?? null)
+        : new Date().toISOString()
+      : null
+    const payload = { ...draft, checkedAt }
     markBusy(true)
     try {
       if (dialog.mode === 'new') {
-        const created = await backend.addItem(scope, draft)
+        const created = await backend.addItem(scope, payload)
         setItems((current) => [...current, created])
       } else if (dialog.item) {
-        await backend.updateItem(scope, dialog.item.id, draft)
+        await backend.updateItem(scope, dialog.item.id, payload)
         const updated = items.map((entry) =>
-          entry.id === dialog.item?.id ? { ...entry, ...draft } : entry,
+          entry.id === dialog.item?.id ? { ...entry, ...payload } : entry,
         )
         const ordered = withPositions(orderItems(updated.filter((entry) => !entry.deletedAt)))
         setItems([...ordered, ...updated.filter((entry) => entry.deletedAt)])
@@ -266,6 +279,7 @@ export function SharePage({ token }: { token: string }) {
                 items={bought}
                 list={list}
                 canEdit={canEdit}
+                sortable={false}
                 onToggle={toggle}
                 onOpen={(item) => setDialog({ mode: 'edit', item })}
                 onReorder={(ids) => reorderSection('bought', ids)}
@@ -298,6 +312,22 @@ export function SharePage({ token }: { token: string }) {
         onClose={() => setDialog(null)}
         onSubmit={saveDialog}
         onDelete={dialog?.item ? () => void trashItem(dialog.item as Item) : undefined}
+      />
+
+      <PurchaseDialog
+        open={Boolean(purchase)}
+        item={purchase}
+        list={list}
+        onClose={() => setPurchase(null)}
+        onSave={(patch) => {
+          if (!purchase) return
+          setItems((current) =>
+            current.map((entry) => (entry.id === purchase.id ? { ...entry, ...patch } : entry)),
+          )
+          void backend
+            .updateItem(scope, purchase.id, patch)
+            .catch(() => notify('Could not save those details.', 'error'))
+        }}
       />
 
       <ConfirmDialog

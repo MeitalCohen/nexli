@@ -184,7 +184,16 @@ try {
     (el) => el.closest('li')?.querySelector('p')?.textContent?.trim() ?? '',
   )
   await boxes[firstUnchecked].click()
-  await wait(600)
+  await wait(500)
+
+  // Ticking opens the "where and when" popup straight away.
+  await page.waitForSelector('[role="dialog"]')
+  const buyTitle = await text('[role="dialog"] h2')
+  check('ticking opens the buy details popup', buyTitle.includes(tickedTitle), buyTitle)
+  await page.screenshot({ path: path.join(SHOTS, 'purchase-popup.png') })
+  await clickByText('button', 'Skip for now', '[role="dialog"]')
+  await wait(500)
+
   // The row moves to the Bought group, so look it up again by title.
   const checkedNow = await page.$$eval(
     'li',
@@ -194,7 +203,8 @@ try {
     },
     tickedTitle,
   )
-  check('ticking an item updates it', checkedNow === 'true', tickedTitle)
+  check('skipping still marks it bought', checkedNow === 'true', tickedTitle)
+  check('skipping keeps the where & when link', (await bodyText()).includes('Where & when?'))
 
   const layout = await page.$$eval('li', (els) =>
     els.map((el) => ({
@@ -209,10 +219,35 @@ try {
     firstBought === -1 || firstBought > lastOpen,
     `${firstBought} checked, last open at ${lastOpen}`,
   )
+  const boughtRows = layout.filter((row) => row.checked)
+  check(
+    'the last item marked is first in Bought',
+    boughtRows[0]?.title === tickedTitle,
+    boughtRows.map((row) => row.title).join(', '),
+  )
   const hasBoughtHeading = await page.evaluate(() =>
     [...document.querySelectorAll('span')].some((el) => el.textContent?.trim() === 'Bought'),
   )
   check('the bought group has its own heading', hasBoughtHeading)
+
+  // ------------------------------------------- filling the popup saves details
+  const nextBox = await page.$('li [role="checkbox"][aria-checked="false"]')
+  const nextTitle = await nextBox.evaluate(
+    (el) => el.closest('li')?.querySelector('p')?.textContent?.trim() ?? '',
+  )
+  await nextBox.click()
+  await page.waitForSelector('[role="dialog"]')
+  await page.type('#purchase-store', 'eBay')
+  await page.type('#purchase-price', '12')
+  await clickByText('button', 'Save details', '[role="dialog"]')
+  await wait(700)
+  const savedRow = await page.evaluate((title) => {
+    const row = [...document.querySelectorAll('li')].find(
+      (el) => el.querySelector('p')?.textContent?.trim() === title,
+    )
+    return row?.textContent ?? ''
+  }, nextTitle)
+  check('the popup saves where and how much', savedRow.includes('eBay') && savedRow.includes('$12'), savedRow.trim())
 
   // ------------------------------------------------------------- item dialog
   await clickByText('li [role="button"]', 'Catan')
@@ -378,7 +413,12 @@ try {
     const box = await page.$('li [role="checkbox"][aria-checked="false"]')
     if (!box) break
     await box.click()
-    await wait(260)
+    await wait(320)
+    const popup = await page.$('[role="dialog"]')
+    if (popup && (await text('[role="dialog"] h2')).startsWith('Bought')) {
+      await clickByText('button', 'Skip for now', '[role="dialog"]')
+      await wait(260)
+    }
   }
   await page.waitForSelector('[role="dialog"]')
   const promptTitle = await text('[role="dialog"] h2')

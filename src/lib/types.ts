@@ -36,6 +36,7 @@ export interface Item {
   imageUrl: string | null
   note: string
   checked: boolean
+  checkedAt: string | null
   store: string | null
   purchasedAt: string | null
   price: number | null
@@ -78,7 +79,16 @@ export type ListPatch = Partial<
 export type ItemPatch = Partial<
   Pick<
     Item,
-    'title' | 'imageUrl' | 'note' | 'checked' | 'store' | 'purchasedAt' | 'price' | 'currency' | 'deletedAt'
+    | 'title'
+    | 'imageUrl'
+    | 'note'
+    | 'checked'
+    | 'checkedAt'
+    | 'store'
+    | 'purchasedAt'
+    | 'price'
+    | 'currency'
+    | 'deletedAt'
   >
 >
 
@@ -90,6 +100,7 @@ export interface NewItem {
   imageUrl?: string | null
   note?: string
   checked?: boolean
+  checkedAt?: string | null
   store?: string | null
   purchasedAt?: string | null
   price?: number | null

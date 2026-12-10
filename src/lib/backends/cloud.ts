@@ -107,6 +107,7 @@ interface ItemRow {
   image_url: string | null
   note: string | null
   checked: boolean
+  checked_at: string | null
   store: string | null
   purchased_at: string | null
   price: number | string | null
@@ -143,6 +144,7 @@ function mapItem(row: ItemRow): Item {
     imageUrl: row.image_url,
     note: row.note ?? '',
     checked: row.checked,
+    checkedAt: row.checked_at ?? null,
     store: row.store,
     purchasedAt: row.purchased_at,
     price: row.price === null || row.price === undefined ? null : Number(row.price),
@@ -161,6 +163,7 @@ function itemPatchToRow(patch: ItemPatch): Record<string, unknown> {
   if (patch.imageUrl !== undefined) row.image_url = patch.imageUrl
   if (patch.note !== undefined) row.note = patch.note
   if (patch.checked !== undefined) row.checked = patch.checked
+  if (patch.checkedAt !== undefined) row.checked_at = patch.checkedAt
   if (patch.store !== undefined) row.store = patch.store
   if (patch.purchasedAt !== undefined) row.purchased_at = patch.purchasedAt
   if (patch.price !== undefined) row.price = patch.price
@@ -364,6 +367,7 @@ export const cloudBackend: Backend = {
           image_url: input.imageUrl ?? null,
           note: input.note ?? '',
           checked: input.checked ?? false,
+          checked_at: input.checkedAt ?? (input.checked ? new Date().toISOString() : null),
           store: input.store ?? null,
           purchased_at: input.purchasedAt ?? null,
           price: input.price ?? null,
@@ -391,6 +395,7 @@ export const cloudBackend: Backend = {
         image_url: input.imageUrl ?? null,
         note: input.note ?? '',
         checked: input.checked ?? false,
+        checked_at: input.checkedAt ?? (input.checked ? new Date().toISOString() : null),
         store: input.store ?? null,
         purchased_at: input.purchasedAt ?? null,
         price: input.price ?? null,
@@ -580,6 +585,7 @@ export const cloudBackend: Backend = {
           image_url: item.imageUrl,
           note: item.note,
           checked: item.checked,
+          checked_at: item.checkedAt,
           store: item.store,
           purchased_at: item.purchasedAt,
           price: item.price,

@@ -10,18 +10,20 @@ export function ItemRow({
   item,
   list,
   canEdit,
+  canDrag,
   onToggle,
   onOpen,
 }: {
   item: Item
   list: ShoppingList
   canEdit: boolean
+  canDrag: boolean
   onToggle: () => void
   onOpen: () => void
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
-    disabled: !canEdit,
+    disabled: !canDrag,
   })
   const { resolved } = useTheme()
   const theme = colorTheme(list.color, resolved === 'dark')
@@ -43,7 +45,7 @@ export function ItemRow({
         item.checked && 'bg-card/70',
       )}
     >
-      {canEdit ? (
+      {canDrag ? (
         <button
           type="button"
           ref={setActivatorNodeRef}

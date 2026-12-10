@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, X } from 'lucide-react'
-import { cn, colorTheme, initials } from '../lib/utils'
+import { cn, colorTheme, currencySymbol, initials } from '../lib/utils'
 import { useTheme } from '../state/ThemeContext'
 import type { Contributor, ListColor } from '../lib/types'
 
@@ -335,6 +335,44 @@ export function Segmented<T extends string>({
         >
           {option.icon}
           {option.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function CurrencyPicker({
+  value,
+  onChange,
+  currencies,
+  disabled,
+}: {
+  value: string
+  onChange: (code: string) => void
+  currencies: string[]
+  disabled?: boolean
+}) {
+  return (
+    <div
+      className="flex items-center gap-0.5 rounded-md border border-line bg-paper-2/70 p-0.5"
+      role="group"
+      aria-label="Price currency"
+    >
+      {currencies.map((code) => (
+        <button
+          key={code}
+          type="button"
+          onClick={() => onChange(code)}
+          aria-pressed={value === code}
+          aria-label={code === 'ILS' ? 'Shekels' : code === 'USD' ? 'US dollars' : code}
+          title={code}
+          disabled={disabled}
+          className={cn(
+            'rounded px-1.5 py-0.5 text-[11px] leading-none font-semibold transition',
+            value === code ? 'bg-card text-ink shadow-sm' : 'text-muted hover:text-ink',
+          )}
+        >
+          {currencySymbol(code)}
         </button>
       ))}
     </div>

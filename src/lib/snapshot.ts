@@ -19,6 +19,7 @@ export interface SnapshotPayload {
     i?: string
     n?: string
     c?: boolean
+    at?: string
     s?: string
     d?: string
     p?: number
@@ -42,6 +43,7 @@ export function buildSnapshot(list: ShoppingList, items: Item[]): SnapshotPayloa
       if (item.imageUrl && item.imageUrl.length <= IMAGE_BUDGET) out.i = item.imageUrl
       if (item.note) out.n = item.note
       if (item.checked) out.c = true
+      if (item.checkedAt) out.at = item.checkedAt
       if (item.store) out.s = item.store
       if (item.purchasedAt) out.d = item.purchasedAt
       if (item.price !== null) out.p = item.price
@@ -96,6 +98,7 @@ export function snapshotToItems(payload: SnapshotPayload, listId: string): Item[
     imageUrl: raw.i ?? null,
     note: raw.n ?? '',
     checked: Boolean(raw.c),
+    checkedAt: raw.at ?? null,
     store: raw.s ?? null,
     purchasedAt: raw.d ?? null,
     price: raw.p ?? null,
