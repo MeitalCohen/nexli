@@ -38,7 +38,7 @@ jobs:
           test -f dist/version.json
           node -e "const v=require('./dist/version.json'); const p=require('./package.json'); if (v.version!==p.version) { console.error('version.json does not match package.json'); process.exit(1) }"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: nexli-dist
           path: dist
@@ -100,7 +100,7 @@ jobs:
           BASE_URL: http://127.0.0.1:4173
           CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ui-screenshots
