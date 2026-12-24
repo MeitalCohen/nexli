@@ -25,6 +25,7 @@ export function Modal({
   size?: 'sm' | 'md' | 'lg'
 }) {
   const panel = useRef<HTMLDivElement>(null)
+  const overlay = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) return
@@ -48,10 +49,42 @@ export function Modal({
     }
   }, [open, onClose])
 
+  /**
+   * Keep the sheet inside the *visual* viewport. On phones the on-screen
+   * keyboard (and Safari's focus zoom) shrinks it without resizing the layout
+   * viewport, which otherwise leaves the dialog too tall and too far to the
+   * right. `--sheet-max-h` lets the panel size itself to what is really visible.
+   */
+  useEffect(() => {
+    if (!open) return
+    const node = overlay.current
+    const viewport = window.visualViewport
+    if (!node || !viewport) return
+    const sync = () => {
+      node.style.height = `${viewport.height}px`
+      node.style.transform = `translateY(${viewport.offsetTop}px)`
+      const visible = Math.max(240, Math.round(viewport.height * 0.92))
+      node.style.setProperty('--sheet-max-h', `${visible}px`)
+    }
+    sync()
+    viewport.addEventListener('resize', sync)
+    viewport.addEventListener('scroll', sync)
+    return () => {
+      viewport.removeEventListener('resize', sync)
+      viewport.removeEventListener('scroll', sync)
+      node.style.height = ''
+      node.style.transform = ''
+      node.style.removeProperty('--sheet-max-h')
+    }
+  }, [open])
+
   if (!open) return null
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
+    <div
+      ref={overlay}
+      className="fixed inset-0 z-50 flex items-end justify-center overflow-hidden sm:items-center sm:p-6"
+    >
       <div className="animate-fade absolute inset-0 bg-black/45 backdrop-blur-[2px]" onClick={onClose} aria-hidden />
       <div
         ref={panel}
@@ -59,14 +92,14 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         className={cn(
-          'animate-sheet relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-line bg-card shadow-pop sm:rounded-3xl',
+          'animate-sheet relative flex max-h-[var(--sheet-max-h,92dvh)] w-full max-w-full flex-col overflow-hidden rounded-t-3xl border border-line bg-card shadow-pop sm:rounded-3xl',
           size === 'sm' && 'sm:max-w-sm',
           size === 'md' && 'sm:max-w-lg',
           size === 'lg' && 'sm:max-w-2xl',
         )}
       >
         <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-3 sm:px-6">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-[22px] leading-tight">{title}</h2>
             {subtitle ? <p className="mt-1 text-[13px] text-muted">{subtitle}</p> : null}
           </div>
@@ -74,9 +107,9 @@ export function Modal({
             <X size={18} />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 pb-5 sm:px-6">{children}</div>
+        <div className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain px-5 pb-5 sm:px-6">{children}</div>
         {footer ? (
-          <div className="flex items-center justify-between gap-3 border-t border-line-soft bg-paper/60 px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft bg-paper/60 px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
             {footer}
           </div>
         ) : null}

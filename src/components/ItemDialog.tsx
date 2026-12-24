@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, ImageOff, ImagePlus, Link2, Loader2, Store, Tag, Trash2, X } from 'lucide-react'
+import { CalendarDays, ImageOff, ImagePlus, Link2, Loader2, Sparkles, Store, Tag, Trash2, X } from 'lucide-react'
 import type { Item, ShoppingList } from '../lib/types'
 import { canLoadImage, resolveImageLink } from '../lib/image'
+import { PICTURE_SOURCES, creditFor, rememberCredit } from '../lib/picture-search'
 import { currencySymbol, formatDate, parsePriceInput, todayInput } from '../lib/utils'
 import { useApp } from '../state/AppContext'
+import { PictureFinder } from './PictureFinder'
 import { Avatar, CurrencyPicker, Modal, Switch } from './ui'
 
 export interface ItemDraft {
@@ -57,6 +59,7 @@ export function ItemDialog({
   const [linkValue, setLinkValue] = useState('')
   const [linkError, setLinkError] = useState<string | null>(null)
   const [linkLoading, setLinkLoading] = useState(false)
+  const [finderOpen, setFinderOpen] = useState(false)
   const [broken, setBroken] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -84,6 +87,7 @@ export function ItemDialog({
     setLinkValue('')
     setLinkError(null)
     setLinkLoading(false)
+    setFinderOpen(false)
     setBroken(false)
   }, [open, mode, item])
 
@@ -158,6 +162,8 @@ export function ItemDialog({
 
   const currencies = useMemo(() => [...new Set([list.currency, 'ILS', 'USD'])], [list.currency])
   const symbol = currencySymbol(draft.currency)
+  const imageCredit = useMemo(() => creditFor(draft.imageUrl), [draft.imageUrl])
+  const finderHint = list.subject || list.title
 
   return (
     <Modal
@@ -212,17 +218,38 @@ export function ItemDialog({
         <div className="flex items-start gap-4">
           <div className="relative">
             {draft.imageUrl && !broken ? (
-              <img
-                src={draft.imageUrl}
-                alt=""
-                onError={() => setBroken(true)}
-                className="h-[88px] w-[88px] rounded-2xl border border-line object-cover"
-              />
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                disabled={!canEdit}
+                title="Replace photo"
+                aria-label="Replace photo"
+                className="group relative block h-[88px] w-[88px] overflow-hidden rounded-2xl border border-line disabled:cursor-default"
+              >
+                <img
+                  src={draft.imageUrl}
+                  alt=""
+                  onError={() => setBroken(true)}
+                  className="h-full w-full object-cover"
+                />
+                {canEdit ? (
+                  <span className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 bg-black/55 text-[10px] font-medium text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+                    <ImagePlus size={15} />
+                    Replace
+                  </span>
+                ) : null}
+              </button>
             ) : draft.imageUrl && broken ? (
-              <div className="flex h-[88px] w-[88px] flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-clay/40 bg-clay-soft/40 text-clay-deep">
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                disabled={!canEdit}
+                title="Pick a different photo"
+                className="flex h-[88px] w-[88px] flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-clay/40 bg-clay-soft/40 text-clay-deep disabled:cursor-default"
+              >
                 <ImageOff size={18} />
                 <span className="text-[10px] font-medium">Link broken</span>
-              </div>
+              </button>
             ) : (
               <button
                 type="button"
@@ -254,15 +281,19 @@ export function ItemDialog({
               maxLength={160}
               disabled={!canEdit}
             />
-            <div className="mt-2 flex items-center gap-1.5">
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 className="btn btn-ghost btn-sm px-2 text-[12px] text-muted hover:text-ink"
-                onClick={() => fileInput.current?.click()}
-                disabled={uploading || !canEdit}
+                onClick={() => {
+                  setFinderOpen((value) => !value)
+                  setLinkOpen(false)
+                }}
+                disabled={!canEdit}
+                aria-expanded={finderOpen}
               >
-                <ImagePlus size={13} />
-                {draft.imageUrl ? 'Replace photo' : 'Upload photo'}
+                <Sparkles size={13} />
+                Find a picture
               </button>
               {draft.imageUrl ? (
                 <button
@@ -278,13 +309,38 @@ export function ItemDialog({
               <button
                 type="button"
                 className="btn btn-ghost btn-sm px-2 text-[12px] text-muted hover:text-ink"
-                onClick={() => setLinkOpen((value) => !value)}
+                onClick={() => {
+                  setLinkOpen((value) => !value)
+                  setFinderOpen(false)
+                }}
                 disabled={!canEdit}
               >
                 <Link2 size={13} />
                 Paste a link
               </button>
             </div>
+            {imageCredit ? (
+              <p className="mt-1 truncate text-[10.5px] text-muted">
+                Photo: {imageCredit.credit ?? PICTURE_SOURCES[imageCredit.source]}
+                {imageCredit.license ? (
+                  <>
+                    {' · '}
+                    {imageCredit.licenseUrl ? (
+                      <a
+                        href={imageCredit.licenseUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline decoration-line-strong underline-offset-2 hover:text-ink"
+                      >
+                        {imageCredit.license}
+                      </a>
+                    ) : (
+                      imageCredit.license
+                    )}
+                  </>
+                ) : null}
+              </p>
+            ) : null}
             <input
               ref={fileInput}
               type="file"
@@ -294,6 +350,19 @@ export function ItemDialog({
             />
           </div>
         </div>
+
+        {finderOpen ? (
+          <PictureFinder
+            title={draft.title}
+            hint={finderHint}
+            onPick={(picture) => {
+              rememberCredit(picture)
+              update('imageUrl', picture.url)
+              setBroken(false)
+              setFinderOpen(false)
+            }}
+          />
+        ) : null}
 
         {linkOpen ? (
           <div className="rounded-xl border border-line bg-paper/50 p-2.5">

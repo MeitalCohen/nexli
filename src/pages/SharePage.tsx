@@ -20,7 +20,9 @@ import { usePageTitle } from '../lib/title'
 import { useApp } from '../state/AppContext'
 import { useListData } from '../hooks/useListData'
 import { useItemSort } from '../hooks/useItemSort'
-import { ItemsList } from '../components/ItemsList'
+import { useItemView } from '../hooks/useItemView'
+import { ItemsView } from '../components/ItemsView'
+import { ViewToggle } from '../components/ViewToggle'
 import { ListHeader } from '../components/ListHeader'
 import { ItemDialog, type ItemDraft } from '../components/ItemDialog'
 import { PurchaseDialog } from '../components/PurchaseDialog'
@@ -42,6 +44,7 @@ export function SharePage({ token }: { token: string }) {
   const [purchase, setPurchase] = useState<Item | null>(null)
   const [query, setQuery] = useState('')
   const [sortMode, setSortMode] = useItemSort(token)
+  const [viewMode, setViewMode] = useItemView(token)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const canEdit = list?.role === 'editor'
@@ -323,6 +326,7 @@ export function SharePage({ token }: { token: string }) {
             </button>
           ) : null}
         </div>
+        <ViewToggle value={viewMode} onChange={setViewMode} />
         <Menu
           trigger={
             <button type="button" className="btn btn-secondary btn-sm h-9 shrink-0 gap-1.5" aria-label="Sort items">
@@ -371,7 +375,8 @@ export function SharePage({ token }: { token: string }) {
       ) : (
         <>
           {visibleOpen.length ? (
-            <ItemsList
+            <ItemsView
+              view={viewMode}
               items={visibleOpen}
               list={list}
               canEdit={canEdit}
@@ -384,7 +389,8 @@ export function SharePage({ token }: { token: string }) {
           {visibleBought.length ? (
             <>
               <BoughtHeading count={visibleBought.length} />
-              <ItemsList
+              <ItemsView
+                view={viewMode}
                 items={visibleBought}
                 list={list}
                 canEdit={canEdit}

@@ -10,7 +10,37 @@ and creates the git tag. See [docs/VERSIONING.md](docs/VERSIONING.md).
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Pictures found without hunting for them.** *Find a picture* in an item's sheet offers six
+  candidates from three sources that need no account or API key — Open Library covers,
+  Wikimedia Commons photos and Openverse — and attaches the one you tap, with the
+  photographer and licence shown underneath. Picture view offers to fill every missing
+  picture at once, and a per-list **Auto pictures** switch lets new items fill themselves in.
+  A picture is only attached automatically when the match is confident (its own title starts
+  with the item's name, or also mentions the list's subject), so lookalikes such as a photo
+  of Madhuri Dixit on an item called *Dixit* never land by themselves. The finder holds a
+  ranked pool of up to thirty pictures, so **Refresh** shows six different ones instantly
+  and only goes back to the sources once that pool is spent.
+- **Picture view for a list.** A switch beside the search and sort controls turns a list
+  into a wall of pictures with the names in small type underneath — three tiles across on a
+  phone, four on a wider screen. The corner box still ticks an item off, the handle still
+  drags it into place, and items without a photo fall back to their first letter on the
+  list's colour. Each list remembers whether you last looked at it as rows or pictures.
+
+### Changed
+
+- **One way to add a photo.** The photo tile in an item's sheet is now the only upload
+  control — tap it to add a picture, tap the picture to replace it — so the separate
+  *Upload photo* / *Replace photo* button is gone.
+
+### Fixed
+
+- **Dialog sheets fit phone screens.** Form fields are 16px on phones, so iOS Safari no
+  longer zooms the page when one is focused — that zoom used to push the right half of the
+  add-item sheet off screen. The sheet also sizes itself to the visible viewport while the
+  on-screen keyboard is open, and the photo actions wrap instead of overflowing on
+  narrow screens.
 
 ## [1.0.0] - 2026-12-10
 

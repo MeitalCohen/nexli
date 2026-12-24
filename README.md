@@ -27,9 +27,9 @@ v1.0.0 build is deployed, the footer shows it and `/version.json` reports the bu
 - **Items with detail** — photo, note, and a bought tick. Ticking something opens a small
   *where, when and how much* popup (skip it and add the details later), then moves the item
   to the top of the **Bought** group — last marked, first listed.
-- **Photos from a file or a link** — upload one, or paste an image URL (Google Images
-  result links are converted). The picture is previewed before saving, and a dead link is
-  flagged instead of silently failing.
+- **Photos from a file or a link** — tap the photo tile to add or replace one, or paste an
+  image URL (Google Images result links are converted). The picture is previewed before
+  saving, and a dead link is flagged instead of silently failing.
 - **Shekels or dollars per item** — pick ₪ or $ when you record a price; the *Bought so
   far* card keeps a separate total for each currency.
 - **Find anything fast** — search your lists on the home page, or search inside a list by
@@ -38,6 +38,11 @@ v1.0.0 build is deployed, the footer shows it and `/version.json` reports the bu
   Adding or renaming to a name that already exists is refused with a warning.
 - **Sort the open items** — by name (A–Z) or by when they were added; bought items keep
   their newest-first order.
+- **Or browse it as pictures** — flip a list to a wall of photos with the names in small
+  type underneath, and back to rows whenever you like. Each list remembers its own choice.
+- **Pictures found for you** — *Find a picture* offers six candidates from Open Library,
+  Wikimedia Commons and Openverse, credit included; a per-list **Auto pictures** switch can
+  fill new items in without asking. See [below](#pictures-without-hunting-for-them).
 - **Rearrange anything** — drag the handle, or use the keyboard (space, arrows).
 - **Nothing disappears by accident** — deleting an item moves it to the list's **Deleted**
   section, crossed out at the end of the list, for 30 days. Restore it, or remove it for good.
@@ -210,6 +215,61 @@ name backfilled from their account; older items stay unattributed.
 - The sort control beside it applies to **open items only**: *Manual order* (drag as you
   like), *Name (A–Z)*, or *Date added* (newest first). Bought items always follow the
   "last marked first" rule. The choice is remembered per list.
+- The two little icons next to it switch between **rows** and **pictures** — see below.
+
+## Seeing a list as pictures
+
+The left-hand icon shows rows; the grid icon shows the same items as a wall of pictures with
+the name in small type underneath — three across on a phone, four on a wider screen. Items
+without a photo show their first letter on the list's colour, so a half-filled list still
+looks even.
+
+Tapping a picture opens the item, the box in the corner ticks it off (with the usual *where,
+when and how much* popup), and in *Manual order* the small handle at the top-left of a tile
+drags it somewhere else. Bought items sit in their own **Bought** wall, newest first.
+
+The switch is remembered **per list**, so a photo-heavy collection can stay as pictures while
+the weekly shop stays as compact rows.
+
+![A list shown as pictures](docs/pictures.png)
+
+## Pictures without hunting for them
+
+Every item's sheet has **Find a picture**. It asks three sources that need no account and no
+API key — [Open Library](https://openlibrary.org) for book covers,
+[Wikimedia Commons](https://commons.wikimedia.org) for photographs and
+[Openverse](https://openverse.org) for Creative Commons pictures — and shows the six closest
+matches under the photo field. Tap one and it becomes the item's photo, with the
+photographer and licence noted under it. **Refresh** offers six *different* ones — the sheet
+keeps up to thirty candidates in hand and only asks the sources again once those run out, so
+a refresh is instant until the well is dry.
+
+The photo tile is the single upload control: tap it to add a picture, tap an existing picture
+to replace it.
+
+![Finding a picture for an item](docs/find-picture.png)
+
+Two things also happen without you asking:
+
+- In picture view, a dashed row above the grid offers to **fill every missing picture at
+  once**.
+- The list's **⋯** menu has **Auto pictures**. With it on, a new item gets a picture by
+  itself a moment after it is added. It is remembered per list, per browser.
+
+A picture is only attached automatically when the match is genuinely confident: the
+picture's own title starts with the item's name (`Codenames Duet` for *Codenames*), or it
+also mentions the list's subject (`Eggs in Wingspan board game` for *Wingspan* in a list
+called *Board games*). Anything weaker stays as the coloured letter tile for you to pick by
+hand — a wrong photo is worse than no photo. That is what keeps a photo of the actress
+Madhuri Dixit off an item called *Dixit*.
+
+Only the item's name is sent to those three public APIs, only when a picture is looked up;
+nothing about your account, list or other items goes with it. Matches are cached in the
+browser for a week, so a repeat lookup costs nothing.
+
+CSP note: the production policies in [`netlify.toml`](netlify.toml) and
+[`docker/nginx.conf`](docker/nginx.conf) allow `connect-src` to those three hosts. If you add
+another picture source, add it there too or the browser will block the lookup.
 
 ## Marking something as bought
 
@@ -427,9 +487,9 @@ npm run test:docker      # build the image and smoke-test health, version and he
 
 | Check | What it proves |
 | --- | --- |
-| `npm test` | Pure logic: names and duplicates, currency totals, ordering, 30-day retention, snapshot links, hash routing, share sessions, the whole demo backend, and that `package.json`/`VERSION`/`CHANGELOG`/build agree. |
+| `npm test` | Pure logic: names and duplicates, currency totals, ordering, 30-day retention, snapshot links, hash routing, share sessions, how a list is shown, picture matching, ranking and credits, the whole demo backend, and that `package.json`/`VERSION`/`CHANGELOG`/build agree. |
 | `npm run test:sql` | A throwaway `postgres:16-alpine` runs `scripts/supabase-shim.sql`, `supabase/schema.sql` and `scripts/check-sql.sql`: owner, stranger, viewer, editor and anonymous share-link visitors each see exactly what they should, only the owner can change or remove access, a member cannot delete the list, and leaving removes only their own membership. |
-| `npm run test:ui` | The browser walkthrough: add, tick, drag, search/sort, delete/restore/purge, invite and change permissions, leave a shared list, share, archive and themes — plus the version in the footer and `/version.json` when served from a build. |
+| `npm run test:ui` | The browser walkthrough: add, tick, drag, search/sort, picture view, delete/restore/purge, invite and change permissions, leave a shared list, share, archive and themes — plus the version in the footer and `/version.json` when served from a build. |
 | `npm run test:docker` | The production image starts, becomes healthy, serves the app, the hashed bundles, `/version.json`, the SPA fallback and the security/cache headers. |
 
 `npm run test:ui` expects the app on `http://localhost:5180` (`BASE_URL` overrides it) and
@@ -529,6 +589,10 @@ rewrite rules.
   Deleted items do not reserve their name, so you can re-add something you removed.
 - **Linked photos live at their source.** If a site deletes the picture or blocks
   hotlinking, its thumbnail breaks — upload the file instead when it needs to last.
+- **Found pictures are links too.** *Find a picture* stores the address it picked, not a
+  copy, so it can rot like any pasted link. Lookups need a network connection and someone
+  else's server can be down or rate-limit you — when nothing comes back the item keeps its
+  coloured letter tile rather than breaking.
 - **Viewers** can open item details but cannot change anything; the API enforces this too,
   not just the UI.
 - **Permissions belong to the owner.** Editors and viewers can use the list but cannot invite

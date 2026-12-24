@@ -9,26 +9,10 @@ import {
 } from '@dnd-kit/core'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import type { Item, ShoppingList } from '../lib/types'
+import type { ItemsViewProps } from './ItemsView'
 import { ItemRow } from './ItemRow'
 
-export function ItemsList({
-  items,
-  list,
-  canEdit,
-  sortable = true,
-  onToggle,
-  onOpen,
-  onReorder,
-}: {
-  items: Item[]
-  list: ShoppingList
-  canEdit: boolean
-  sortable?: boolean
-  onToggle: (item: Item) => void
-  onOpen: (item: Item) => void
-  onReorder: (orderedIds: string[]) => void
-}) {
+export function ItemsList({ items, list, canEdit, sortable = true, onToggle, onOpen, onReorder }: ItemsViewProps) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),

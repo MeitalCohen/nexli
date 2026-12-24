@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   Archive,
   ArchiveRestore,
@@ -17,8 +17,10 @@ import {
   Search,
   Settings2,
   Share2,
+  Sparkles,
   Trash2,
   Users,
+  WandSparkles,
   X,
 } from 'lucide-react'
 import type { Item, Scope } from '../lib/types'
@@ -27,7 +29,11 @@ import { usePageTitle } from '../lib/title'
 import { useApp } from '../state/AppContext'
 import { useListData } from '../hooks/useListData'
 import { useItemSort } from '../hooks/useItemSort'
-import { ItemsList } from '../components/ItemsList'
+import { useItemView } from '../hooks/useItemView'
+import { useAutoPictures } from '../hooks/useAutoPictures'
+import { findBestPicture, rememberCredit } from '../lib/picture-search'
+import { ItemsView } from '../components/ItemsView'
+import { ViewToggle } from '../components/ViewToggle'
 import { ListHeader } from '../components/ListHeader'
 import { DeletedItemsSection } from '../components/DeletedItemsSection'
 import { SpentTotals } from '../components/SpentTotals'
@@ -58,6 +64,11 @@ export function ListPage({ listId }: { listId: string }) {
   const [addError, setAddError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [sortMode, setSortMode] = useItemSort(listId)
+  const [viewMode, setViewMode] = useItemView(listId)
+  const [autoPictures, setAutoPictures] = useAutoPictures(listId)
+  const [picturesBusy, setPicturesBusy] = useState(false)
+  const findingPictures = useRef(false)
+  const triedPictures = useRef(new Set<string>())
   const inputRef = useRef<HTMLInputElement>(null)
 
   const activeItems = useMemo(() => orderItems(items.filter((item) => !item.deletedAt)), [items])
@@ -85,6 +96,70 @@ export function ListPage({ listId }: { listId: string }) {
   const sortLabel = sortMode === 'manual' ? 'Manual' : sortMode === 'name' ? 'Name' : 'Date'
   const canEdit = list?.role !== 'viewer'
   const isOwner = list?.role === 'owner'
+  const missingPictures = activeItems.filter((item) => !item.imageUrl).length
+
+  /** Looks pictures up for the given items and saves the best match to each. */
+  const attachPictures = useCallback(
+    async (targets: Item[], options: { cap?: number } = {}): Promise<number> => {
+      if (findingPictures.current) return 0
+      findingPictures.current = true
+      setPicturesBusy(true)
+      const hint = list ? list.subject || list.title : undefined
+      let attached = 0
+      try {
+        for (const item of targets.slice(0, options.cap ?? targets.length)) {
+          triedPictures.current.add(item.id)
+          // No picture is better than a wrong one: only take a confident match,
+          // and let people pick the rest by hand.
+          const best = await findBestPicture(item.title, { hint, requireNameAtStart: true })
+          if (!best) continue
+          try {
+            await backend.updateItem(scope, item.id, { imageUrl: best.url })
+          } catch {
+            continue
+          }
+          rememberCredit(best)
+          setItems((current) =>
+            current.map((entry) => (entry.id === item.id ? { ...entry, imageUrl: best.url } : entry)),
+          )
+          attached += 1
+        }
+      } finally {
+        findingPictures.current = false
+        setPicturesBusy(false)
+      }
+      return attached
+    },
+    [backend, list, scope, setItems],
+  )
+
+  /** The one-off action: look for pictures for everything that is missing one. */
+  async function findMissingPictures() {
+    const targets = activeItems.filter((item) => !item.imageUrl)
+    if (!targets.length) {
+      notify('Every item already has a picture.')
+      return
+    }
+    const attached = await attachPictures(targets, { cap: 24 })
+    const left = targets.length - attached
+    if (attached && left) {
+      notify(`Added ${pluralize(attached, 'picture')} — ${left} left to pick by hand.`, 'success')
+    } else if (attached) {
+      notify(`Added ${pluralize(attached, 'picture')}.`, 'success')
+    } else {
+      notify('No confident matches — open an item and pick a picture.', 'error')
+    }
+  }
+
+  // With the switch on, new items get a picture without being asked.
+  useEffect(() => {
+    if (!autoPictures || !canEdit || !list) return
+    const targets = activeItems.filter((item) => !item.imageUrl && !triedPictures.current.has(item.id))
+    if (!targets.length) return
+    void attachPictures(targets, { cap: 8 }).then((attached) => {
+      if (attached) notify(`Found ${pluralize(attached, 'picture')} automatically.`, 'success')
+    })
+  }, [autoPictures, activeItems, attachPictures, canEdit, list, notify])
 
   async function addFromInput(event: FormEvent) {
     event.preventDefault()
@@ -402,6 +477,22 @@ export function ListPage({ listId }: { listId: string }) {
                 </button>
               }
               actions={[
+                ...(canEdit
+                  ? [
+                      {
+                        label: 'Find missing pictures',
+                        icon: <Sparkles size={15} />,
+                        disabled: !missingPictures || picturesBusy,
+                        onSelect: () => void findMissingPictures(),
+                      },
+                      {
+                        label: autoPictures ? 'Auto pictures: on' : 'Auto pictures: off',
+                        icon: <WandSparkles size={15} />,
+                        selected: autoPictures,
+                        onSelect: () => setAutoPictures(!autoPictures),
+                      },
+                    ]
+                  : []),
                 ...(isOwner
                   ? [
                       {
@@ -513,6 +604,7 @@ export function ListPage({ listId }: { listId: string }) {
             </button>
           ) : null}
         </div>
+        <ViewToggle value={viewMode} onChange={setViewMode} />
         <Menu
           trigger={
             <button type="button" className="btn btn-secondary btn-sm h-9 shrink-0 gap-1.5" aria-label="Sort items">
@@ -542,6 +634,20 @@ export function ListPage({ listId }: { listId: string }) {
           ]}
         />
       </div>
+
+      {viewMode === 'grid' && canEdit && missingPictures > 0 ? (
+        <button
+          type="button"
+          onClick={() => void findMissingPictures()}
+          disabled={picturesBusy}
+          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-line-strong/70 bg-card/40 px-4 py-2.5 text-[12px] font-medium text-muted transition hover:border-clay/40 hover:text-clay disabled:opacity-70"
+        >
+          {picturesBusy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+          {picturesBusy
+            ? 'Looking for pictures…'
+            : `${pluralize(missingPictures, 'item')} without a picture — find some`}
+        </button>
+      ) : null}
 
       <div className="mt-4 mb-2.5 flex items-center justify-between px-1">
         <p className="text-[11px] font-semibold tracking-[0.14em] text-muted uppercase">
@@ -579,7 +685,8 @@ export function ListPage({ listId }: { listId: string }) {
       ) : (
         <>
           {visibleOpen.length ? (
-            <ItemsList
+            <ItemsView
+              view={viewMode}
               items={visibleOpen}
               list={list}
               canEdit={canEdit}
@@ -592,7 +699,8 @@ export function ListPage({ listId }: { listId: string }) {
           {visibleBought.length ? (
             <>
               <BoughtHeading count={visibleBought.length} />
-              <ItemsList
+              <ItemsView
+                view={viewMode}
                 items={visibleBought}
                 list={list}
                 canEdit={canEdit}

@@ -359,6 +359,46 @@ try {
   await page.click('button[aria-label="Clear search"]')
   await wait(300)
 
+  // ------------------------------------------------------------ picture view
+  const rowCount = await page.$$eval('li', (els) => els.length)
+  await page.click('button[aria-label="Picture view"]')
+  await wait(500)
+  const tiles = await page.$$eval('ul.grid > li', (els) =>
+    els.map((el) => ({
+      name: el.querySelector('span.line-clamp-2')?.textContent?.trim() ?? '',
+      picture: Boolean(el.querySelector('span.aspect-square img')),
+    })),
+  )
+  check(
+    'picture view shows a tile for every item',
+    tiles.length === rowCount,
+    `${tiles.length} tiles, ${rowCount} rows`,
+  )
+  check(
+    'each tile keeps its picture and a small name',
+    tiles.every((tile) => tile.name) && tiles.some((tile) => tile.picture),
+    tiles.map((tile) => tile.name).slice(0, 3).join(', '),
+  )
+  await page.screenshot({ path: path.join(SHOTS, 'pictures.png'), fullPage: true })
+
+  await page.reload({ waitUntil: 'networkidle2' })
+  await settle()
+  check('the picture view is remembered', (await page.$$('ul.grid')).length > 0)
+
+  await page.click('ul.grid > li:first-child button[aria-label^="Open "]')
+  await page.waitForSelector('[role="dialog"]')
+  check('a picture opens the item', (await text('[role="dialog"] h2')) === 'Item details')
+  await page.keyboard.press('Escape')
+  await wait(400)
+
+  await page.click('button[aria-label="List view"]')
+  await wait(500)
+  check(
+    'switching back to rows works',
+    (await page.$$('ul.grid')).length === 0 && (await page.$$('li')).length === rowCount,
+    `${(await page.$$('li')).length} rows`,
+  )
+
   // ------------------------------------------------------------- item dialog
   await clickByText('li [role="button"]', 'Catan')
   await page.waitForSelector('[role="dialog"]')
@@ -697,6 +737,61 @@ try {
   await mobile.click('a[aria-label="Open Board games"]')
   await wait(800)
   await mobile.screenshot({ path: path.join(SHOTS, 'mobile-list.png') })
+
+  // The add-item sheet has to fit a phone screen, and its fields must stay at
+  // 16px: iOS Safari force-zooms the page on a smaller field, which is what used
+  // to push the right half of the sheet off screen.
+  const measureSheet = () =>
+    mobile.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      if (!dialog) return null
+      const box = dialog.getBoundingClientRect()
+      const spills = [...dialog.querySelectorAll('*')].filter((el) => {
+        const rect = el.getBoundingClientRect()
+        return rect.width > 0 && (rect.right > window.innerWidth + 1 || rect.left < -1)
+      })
+      return {
+        width: box.width,
+        viewport: window.innerWidth,
+        pageScrollWidth: document.documentElement.scrollWidth,
+        spills: spills.length,
+        fields: [...dialog.querySelectorAll('input:not([type="file"]), textarea, select')].map((el) =>
+          parseFloat(getComputedStyle(el).fontSize),
+        ),
+      }
+    })
+
+  await mobile.click('button[aria-label="Add with a photo or details"]')
+  await mobile.waitForSelector('[role="dialog"]')
+  await wait(600)
+  const sheet = await measureSheet()
+  check(
+    'the add-item sheet fits a phone screen',
+    Boolean(sheet) &&
+      sheet.width <= sheet.viewport &&
+      sheet.spills === 0 &&
+      sheet.pageScrollWidth <= sheet.viewport,
+    sheet ? `${Math.round(sheet.width)}/${sheet.viewport}px wide, ${sheet.spills} elements spilling` : 'no sheet',
+  )
+  check(
+    'phone form fields are 16px so iOS does not zoom the page',
+    Boolean(sheet) && sheet.fields.length > 0 && sheet.fields.every((size) => size >= 16),
+    sheet?.fields.join(', ') ?? '',
+  )
+  await mobile.screenshot({ path: path.join(SHOTS, 'mobile-add-item.png') })
+
+  // The narrowest phones still have to show every control inside the sheet.
+  await mobile.setViewport({ width: 320, height: 700, deviceScaleFactor: 2 })
+  await wait(500)
+  const narrowSheet = await measureSheet()
+  check(
+    'the add-item sheet fits a 320px screen',
+    Boolean(narrowSheet) && narrowSheet.spills === 0 && narrowSheet.pageScrollWidth <= narrowSheet.viewport,
+    narrowSheet ? `${narrowSheet.spills} elements spilling, page ${narrowSheet.pageScrollWidth}px` : 'no sheet',
+  )
+  await mobile.screenshot({ path: path.join(SHOTS, 'mobile-add-item-320.png') })
+  await mobile.click('button[aria-label="Close"]')
+  await wait(300)
 
   check('no console errors', errors.length === 0, errors.slice(0, 3).join(' || '))
 

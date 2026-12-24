@@ -35,6 +35,7 @@ Screenshots from `npm run test:ui` land in `.shots/` and are ignored by git.
 | UI and features | `src/components`, `src/pages`, `src/state`, `src/hooks` |
 | Data layer | `src/lib/backend.ts` (interface), `backends/local.ts` (demo), `backends/cloud.ts` (Supabase) |
 | Pure helpers | `src/lib/*.ts` — these have unit tests in `tests/` |
+| Picture lookups | `src/lib/picture-search.ts` (sources, ranking, cache), `src/components/PictureFinder.tsx` (the strip) |
 | Database | `supabase/schema.sql` — the single source of truth, documented in [docs/SQL.md](docs/SQL.md) |
 | Tests | `tests/` (Vitest), `scripts/check-sql.sql`, `scripts/ui-check.mjs` |
 | Docker | `Dockerfile`, `docker-compose.yml`, `docker/nginx.conf` |
@@ -69,7 +70,8 @@ Add user-facing notes under `## [Unreleased]` in `CHANGELOG.md` as part of your 
   welcome (`feat:`, `fix:`, `docs:`, `test:`, `chore:`), and release commits use
   `chore(release): vX.Y.Z`.
 - Describe the user-visible change and how you checked it.
-- Include screenshots for UI changes.
+- Include screenshots for UI changes, and refresh the committed ones in `docs/` when the
+  screen you touched appears in the README or a `docs/*.md`.
 - Do not commit `.env.local`, `dist/`, `node_modules/` or `.shots/`.
 
 ## Security

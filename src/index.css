@@ -81,6 +81,8 @@ html[data-theme='dark'] {
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
     scrollbar-gutter: stable;
   }
 
@@ -184,6 +186,20 @@ html[data-theme='dark'] {
   }
   .hairline {
     @apply border-t border-line-soft;
+  }
+}
+
+/*
+ * iOS Safari zooms the page in when a field smaller than 16px gets focus. That
+ * zoom is what makes a dialog wider than the phone screen, so the rest of it
+ * sits off to the right and has to be reached by panning sideways. Keeping form
+ * fields at 16px on phones stops the zoom without taking pinch-zoom away.
+ */
+@media (max-width: 640px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
   }
 }
 

@@ -132,6 +132,10 @@ Serve port `8080` and point the health check at `/healthz`. For the managed stat
 
 - **The image is static.** There is no Node server, no API and no upload handling in it;
   photos go to Supabase Storage from the browser.
+- **Picture lookups need outbound HTTPS.** *Find a picture* calls Open Library, Wikimedia
+  Commons and Openverse from the browser; `docker/nginx.conf`'s CSP already allows those
+  three. A network policy that blocks outbound traffic to them only makes the finder come
+  back empty — the rest of the app keeps working.
 - **No TLS in the container.** Put it behind a reverse proxy/load balancer, or use the
   managed hosts which provide HTTPS.
 - **Demo data is per browser.** A container restart does not wipe lists; `localStorage`

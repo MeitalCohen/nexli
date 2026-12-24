@@ -482,6 +482,8 @@ reused. Walk through this checklist:
       signed in.
 - [ ] Create a list, add an item, tick it as bought.
 - [ ] Add a photo from a file — it uploads and displays.
+- [ ] Open an item → **Find a picture** — six candidates appear, and one can be attached.
+- [ ] Flip the list to the picture view with the two icons beside the sort button.
 - [ ] Refresh the page — you are still signed in.
 - [ ] **Sign out** → sign in again with the same credentials.
 - [ ] Open a second browser/device, sign in, and see the same lists.
@@ -605,6 +607,7 @@ If Nexli will be open to strangers rather than family/friends:
 | **"Invite by email" sends no message, or the invitee cannot see the list** | The invite only grants access. Nexli does not send outgoing email, and the invitee must sign in with that exact address. | Add the address under **Share → Invite people**, then use the **Email**/**WhatsApp** buttons under the share link, or ask them to sign in with it and refresh. |
 | An emailed share link says it was already used | Cloud links are one-time, and a mail provider's link scanner can open them first | Create a new link and send it via WhatsApp or copy it, or have the invitee sign in instead of using the link. |
 | Photo upload fails | Storage bucket/policies missing, or not signed in | Re-run `supabase/schema.sql`; confirm the `item-images` bucket exists. |
+| **Find a picture** spins, or says nothing matched | The browser could not reach the three picture APIs: a CSP that omits them, an offline network, a blocked domain, or the anonymous rate limit | Check the browser console for a CSP `Refused to connect` message, allow the three hosts from [Picture lookups](#picture-lookups), and retry later. For a name that is too generic or too specific, try a clearer one or paste a link. |
 | Two people don't see each other's changes live | Realtime publication missing | Re-run the schema; check **Database → Publications** includes `items`. |
 | `npm run dev` fails with **"Found another Vite dev process for this project"** | An older server for this project is still running; Vite 8 allows one dev server per project | Stop the old server (Ctrl+C in its terminal, or kill the PID shown in the message), then rerun `npm run dev`. |
 | Build fails on the host with an old Node | Host defaults to an older Node | Set `NODE_VERSION=22` (Cloudflare/Netlify) and keep `engines` in `package.json`. |
@@ -758,6 +761,22 @@ block failed.
 
 Hosting on Cloudflare Pages / Netlify / Vercel is free for this traffic level. Free
 tiers change; check the host and Supabase pricing pages before relying on a number.
+
+## Picture lookups
+
+*Find a picture*, and the per-list **Auto pictures** switch, ask three public APIs for
+pictures: Open Library, Wikimedia Commons and Openverse. The browser calls them directly —
+no key, no account, no cost, and nothing proxied through your host, so there is nothing to
+configure in Supabase for it.
+
+- **Keep the CSP hosts.** The production policies in `netlify.toml` and
+  `docker/nginx.conf` list all three in `connect-src`. If you serve the build from your own
+  proxy, CDN or web server with a hand-written CSP, add
+  `https://openlibrary.org`, `https://commons.wikimedia.org` and
+  `https://api.openverse.org` — otherwise every lookup is blocked and the strip stays empty.
+- **Anonymous rate limits.** Openverse allows roughly 100 requests per minute and 1,000 per
+  day per IP; a list stays well under that. Answers are cached in the browser for a week.
+- **Only the item's name is sent.** Not the list, the note, the account or the other items.
 
 ---
 
