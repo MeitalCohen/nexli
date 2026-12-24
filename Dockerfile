@@ -29,7 +29,7 @@ ENV VITE_SUPABASE_URL=${VITE_SUPABASE_URL} \
 RUN npm run build
 
 # -------------------------------------------------------------------------- runtime
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:1.31-alpine AS runtime
 
 LABEL org.opencontainers.image.title="Nexli" \
       org.opencontainers.image.description="Shopping lists for the things you actually collect" \
