@@ -478,8 +478,9 @@ Free tiers change; check the host's current limits before you rely on one.
 ## Verify it
 
 ```bash
-npm run verify           # version check + typecheck + 51 unit tests + production build
-npm test                 # unit tests only (Vitest)
+npm run verify           # version check + typecheck + 115 unit and component tests + production build
+npm test                 # unit and component tests (Vitest)
+npm run test:coverage    # same tests with a coverage report and the CI threshold gate
 npm run test:sql         # real Postgres: applies schema + RLS tests (needs Docker)
 npm run test:ui          # headless Chrome walkthrough
 npm run test:docker      # build the image and smoke-test health, version and headers
@@ -487,7 +488,7 @@ npm run test:docker      # build the image and smoke-test health, version and he
 
 | Check | What it proves |
 | --- | --- |
-| `npm test` | Pure logic: names and duplicates, currency totals, ordering, 30-day retention, snapshot links, hash routing, share sessions, how a list is shown, picture matching, ranking and credits, the whole demo backend, and that `package.json`/`VERSION`/`CHANGELOG`/build agree. |
+| `npm test` | Pure logic: names and duplicates, currency totals, ordering, 30-day retention, snapshot links, hash routing, share sessions, how a list is shown, picture matching, ranking and credits, the whole demo backend, and that `package.json`/`VERSION`/`CHANGELOG`/build agree. Component tests run the key UI in jsdom: dialogs and modals, the item form and picture picker, the list/picture views, view toggle, menus, switches and currency picker. |
 | `npm run test:sql` | A throwaway `postgres:16-alpine` runs `scripts/supabase-shim.sql`, `supabase/schema.sql` and `scripts/check-sql.sql`: owner, stranger, viewer, editor and anonymous share-link visitors each see exactly what they should, only the owner can change or remove access, a member cannot delete the list, and leaving removes only their own membership. |
 | `npm run test:ui` | The browser walkthrough: add, tick, drag, search/sort, picture view, delete/restore/purge, invite and change permissions, leave a shared list, share, archive and themes — plus the version in the footer and `/version.json` when served from a build. |
 | `npm run test:docker` | The production image starts, becomes healthy, serves the app, the hashed bundles, `/version.json`, the SPA fallback and the security/cache headers. |

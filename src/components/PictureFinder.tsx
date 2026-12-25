@@ -72,8 +72,11 @@ export function PictureFinder({
       const known = new Set(pool.map((picture) => picture.url))
       const added = fresh.filter((picture) => !known.has(picture.url))
       if (added.length) {
+        // Continue right after everything already seen, even when the pool was
+        // shorter than one screen — otherwise the new pictures land past the
+        // offset and never become visible.
+        setOffset(pool.length)
         setPool([...pool, ...added])
-        setOffset(offset + SHOWN)
       } else {
         setExhausted(true)
       }
